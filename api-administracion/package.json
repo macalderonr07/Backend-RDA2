@@ -7,6 +7,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "semilla": "node scripts/semilla-admin.mjs",
+    "clave": "node scripts/restablecer-clave.mjs",
     "humo": "node scripts/humo.mjs",
     "modelos": "node scripts/generar-modelos.mjs"
   },
