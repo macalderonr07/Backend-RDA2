@@ -24,6 +24,14 @@ if (process.env.JWT_SECRETO.length < 32) {
     throw new Error("JWT_SECRETO debe tener al menos 32 caracteres");
 }
 
+// En produccion el CORS no puede quedar abierto a cualquier origen: "*" seria
+// aceptar peticiones cruzadas de cualquier pagina. Mejor fallar al arrancar que
+// servir la API abierta sin que nadie se entere.
+const PRODUCCION = process.env.NODE_ENV === "production";
+if (PRODUCCION && (process.env.CLIENT_ORIGIN ?? "").split(",").some((o) => o.trim() === "*")) {
+    throw new Error('CLIENT_ORIGIN no puede ser "*" con NODE_ENV=production: enumera los origenes permitidos separados por coma');
+}
+
 const entero = (valor, porDefecto) => {
     const n = Number.parseInt(valor, 10);
     return Number.isInteger(n) && n > 0 ? n : porDefecto;
@@ -33,6 +41,7 @@ export const config = Object.freeze({
     port: entero(process.env.PORT, 5070),
     zonaHoraria: ZONA_HORARIA,
     clientOrigin: process.env.CLIENT_ORIGIN ?? "",
+    produccion: PRODUCCION,
     oracle: Object.freeze({
         user: process.env.ORACLE_USER,
         password: process.env.ORACLE_PASSWORD,
