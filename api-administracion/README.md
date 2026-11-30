@@ -60,6 +60,28 @@ npm run humo
 
 Si cambia el esquema de la base: `npm run modelos` regenera los modelos.
 
+## Recuperar el acceso (nadie puede entrar)
+
+Las dos formas de cambiar una clave en la API piden sesión abierta
+(`PUT /auth/clave` y `PUT /seguridad/usuarios/:id/clave`), así que no sirven
+cuando se perdió la del administrador. Para eso está `npm run clave`, que se
+corre **en el servidor**, donde ya están el `.env` y la base:
+
+```bash
+npm run clave -- admin@comercialelite.ec            # pide la clave por teclado
+npm run clave -- admin@comercialelite.ec --generar  # la genera y la muestra una vez
+npm run clave -- otro@correo.ec --activar           # además reactiva la cuenta
+```
+
+El login responde el mismo `401 Correo o clave incorrectos` en tres casos
+distintos: clave errada, cuenta desactivada y **correo inexistente** (se compara
+contra un hash señuelo para no revelar qué correos existen). Por eso, cuando
+rebota con cualquier clave, lo primero es ver qué usuarios tiene esa base: el
+script los lista si el correo no existe.
+
+`ADMIN_CLAVE` del `.env` solo la lee `npm run semilla`, en el momento de sembrar.
+Cambiarla después no cambia la clave de nadie.
+
 ## Modelos generados del diccionario de datos
 
 `src/models/tablas.generado.js` lo produce `scripts/generar-modelos.mjs`
@@ -177,6 +199,7 @@ lleva total) y un visual sugerido (`barras`, `linea` o `tabla`, con sus ejes
 db/11_administracion.sql     usuario app_admin, permisos, datos esenciales
 scripts/generar-modelos.mjs  modelos Sequelize desde el diccionario de Oracle
 scripts/semilla-admin.mjs    primer administrador
+scripts/restablecer-clave.mjs restablece la clave de un usuario (sin pasar por la API)
 scripts/humo.mjs             prueba de humo de punta a punta
 src/
   server.js, app.js          arranque y ensamblado (json, CORS, correlación, log, routers, 404, errores)

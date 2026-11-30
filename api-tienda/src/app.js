@@ -28,7 +28,7 @@ if (process.env.TRUST_PROXY) {
     app.set("trust proxy", /^\d+$/.test(valor) ? Number(valor) : valor.split(",").map((x) => x.trim()));
 }
 app.use(express.json({ limit: "100kb" }));
-app.use(setupCors(config.clientOrigin));
+app.use(setupCors(config.clientOrigin, !config.produccion));
 app.use(correlation);
 morgan.token("id", (req) => req.correlationId);
 app.use(morgan(":method :url :status :response-time ms [:id]"));
