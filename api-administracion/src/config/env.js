@@ -24,13 +24,16 @@ if (process.env.JWT_SECRETO.length < 32) {
     throw new Error("JWT_SECRETO debe tener al menos 32 caracteres");
 }
 
-// En produccion el CORS no puede quedar abierto a cualquier origen: "*" seria
-// aceptar peticiones cruzadas de cualquier pagina. Mejor fallar al arrancar que
-// servir la API abierta sin que nadie se entere.
-const PRODUCCION = process.env.NODE_ENV === "production";
-if (PRODUCCION && (process.env.CLIENT_ORIGIN ?? "").split(",").some((o) => o.trim() === "*")) {
-    throw new Error('CLIENT_ORIGIN no puede ser "*" con NODE_ENV=production: enumera los origenes permitidos separados por coma');
+// "*" no es un origen: aceptarlo seria permitir peticiones cruzadas de cualquier
+// pagina. Se rechaza en cualquier entorno y al arrancar, para que el error se vea
+// al iniciar y no quede una API abierta sin que nadie se entere.
+if ((process.env.CLIENT_ORIGIN ?? "").split(",").some((o) => o.trim() === "*")) {
+    throw new Error('CLIENT_ORIGIN no admite "*": enumera los origenes permitidos separados por coma (p. ej. https://usuario.github.io)');
 }
+
+// Los origenes loopback solo se habilitan con NODE_ENV=development explicito;
+// cualquier otro valor, incluido sin definir, los rechaza (ver middlewares/cors.js).
+const DESARROLLO = process.env.NODE_ENV === "development";
 
 const entero = (valor, porDefecto) => {
     const n = Number.parseInt(valor, 10);
@@ -41,7 +44,7 @@ export const config = Object.freeze({
     port: entero(process.env.PORT, 5070),
     zonaHoraria: ZONA_HORARIA,
     clientOrigin: process.env.CLIENT_ORIGIN ?? "",
-    produccion: PRODUCCION,
+    desarrollo: DESARROLLO,
     oracle: Object.freeze({
         user: process.env.ORACLE_USER,
         password: process.env.ORACLE_PASSWORD,
