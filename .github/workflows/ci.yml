@@ -212,11 +212,14 @@ jobs:
         run: npm run semilla
 
       - name: Levantar las dos APIs
+        # NODE_ENV=development a proposito: aqui las APIs y las paginas de prueba
+        # viven en localhost, asi que el CORS tiene que admitir el loopback. En el
+        # servidor publico el Dockerfile fija NODE_ENV=production y queda cerrado.
         run: |
           mkdir -p logs
-          (cd api-tienda && PORT=5050 ORACLE_USER=app_web ORACLE_PASSWORD="$CLAVE_APP_WEB" ORACLE_SCHEMA=ECOMMERCE \
+          (cd api-tienda && NODE_ENV=development PORT=5050 ORACLE_USER=app_web ORACLE_PASSWORD="$CLAVE_APP_WEB" ORACLE_SCHEMA=ECOMMERCE \
             nohup node src/server.js > ../logs/api-tienda.log 2>&1 &)
-          (cd api-administracion && PORT=5070 ORACLE_USER=app_admin ORACLE_PASSWORD="$CLAVE_APP_ADMIN" ORACLE_SCHEMA=PRODUCCION \
+          (cd api-administracion && NODE_ENV=development PORT=5070 ORACLE_USER=app_admin ORACLE_PASSWORD="$CLAVE_APP_ADMIN" ORACLE_SCHEMA=PRODUCCION \
             nohup node src/server.js > ../logs/api-administracion.log 2>&1 &)
           for i in $(seq 1 30); do
             t=$(curl -s -o /dev/null -w '%{http_code}' localhost:5050/api/v1/productos || true)
@@ -245,6 +248,19 @@ jobs:
           ORACLE_PASSWORD: ${{ env.CLAVE_APP_ADMIN }}
           ORACLE_SCHEMA: PRODUCCION
         run: npm run humo
+
+      # ~900 pruebas: contrato de los recursos, validacion de cuerpos, permisos y
+      # los flujos completos repetidos (venta con correccion, cotizacion con sus
+      # dos entregas, compra con su pago al proveedor, alta de usuarios). El
+      # ultimo bloque escribe, y por eso se corre aqui: esta base es efimera y no
+      # deja datos de prueba en la de produccion.
+      - name: Pruebas de flujo de la API de administración
+        working-directory: api-administracion
+        env:
+          ORACLE_USER: app_admin
+          ORACLE_PASSWORD: ${{ env.CLAVE_APP_ADMIN }}
+          ORACLE_SCHEMA: PRODUCCION
+        run: npm run flujos
 
       - name: Logs de las APIs (si algo falló)
         if: failure()

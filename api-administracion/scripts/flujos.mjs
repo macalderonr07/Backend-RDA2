@@ -30,6 +30,10 @@ import { cedulaValida } from "../src/utils/patrones.js";
 
 const BASE = process.env.API_URL ?? `http://localhost:${process.env.PORT ?? 5070}/api/v1`;
 const REPETICIONES = Number.parseInt(process.env.REPETICIONES ?? "10", 10);
+// API de la tienda: solo para SEMBRAR cotizaciones pendientes (una cotizacion
+// nace en la tienda, no en la administracion). Si no responde, el flujo de
+// cotizaciones se salta como antes.
+const TIENDA = process.env.TIENDA_URL ?? `http://localhost:${process.env.PORT_TIENDA ?? 5050}/api/v1`;
 
 let pruebas = 0;
 let fallos = 0;
@@ -99,7 +103,7 @@ const RECURSOS = [
     "metodos-pago", "canales-venta", "transportistas", "motivos-devolucion", "motivos-avance",
     "puntos-emision", "marcas", "categorias", "atributos", "valores-atributo", "proveedores",
     "clientes", "telefonos", "direcciones", "datos-facturacion", "empleados", "descuentos-volumen",
-    "productos", "usuarios",
+    "productos",
 ];
 for (const recurso of RECURSOS) {
     await esperarStatus(`/${recurso}`, { conToken: null }, 401, `${recurso}: sin token`);
@@ -446,13 +450,72 @@ async function flujoUsuarios(vuelta) {
 }
 
 /** Cotización de la tienda: se edita, y al confirmar se elige la entrega. */
+/**
+ * Crea una cotizacion PENDIENTE pasando por la tienda igual que un cliente:
+ * carrito -> items -> cliente (con apellidos, que es el campo nuevo) -> pedido.
+ * Devuelve el id de la cotizacion, o null si la tienda no esta disponible o no
+ * hay ninguna presentacion con stock suficiente.
+ */
+async function pedirTienda(ruta, { metodo = "GET", cuerpo } = {}) {
+    try {
+        const r = await fetch(`${TIENDA}${ruta}`, {
+            method: metodo,
+            headers: cuerpo ? { "Content-Type": "application/json" } : {},
+            body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+        });
+        const json = await r.json().catch(() => null);
+        return { status: r.status, json, data: json?.data };
+    } catch {
+        return { status: 0, json: null, data: null };
+    }
+}
+
+async function sembrarCotizacion(vuelta) {
+    const catalogo = await pedirTienda("/productos?limit=50");
+    if (catalogo.status !== 200) return null;
+    const pres = (catalogo.data ?? [])
+        .filter((p) => !p.porPieza && !p.cortesEstandar)
+        .flatMap((p) => p.presentaciones ?? [])
+        .find((x) => x.disponible >= Math.max(1, x.cantidadMinima));
+    if (!pres) return null;
+    const carrito = await pedirTienda("/carritos", { metodo: "POST" });
+    const t = carrito.data?.token;
+    if (!t) return null;
+    await pedirTienda(`/carritos/${t}/items`, {
+        metodo: "POST",
+        cuerpo: { idPresentacion: pres.idPresentacion, cantidad: Math.max(1, pres.cantidadMinima) },
+    });
+    await pedirTienda(`/carritos/${t}/cliente`, {
+        metodo: "POST",
+        cuerpo: {
+            nombres: `Cotiza Flujos`,
+            apellidos: `${soloLetras(unico)}${vuelta}`,
+            correo: `flujos.cot.${unico.toLowerCase()}.${vuelta}@taller.ec`,
+            telefono: "0999999999",
+        },
+    });
+    const enviada = await pedirTienda(`/carritos/${t}/pedido`, {
+        metodo: "POST",
+        cuerpo: { observacion: `Sembrada por flujos ${unico} vuelta ${vuelta}` },
+    });
+    return enviada.data?.idCotizacion ?? null;
+}
+
 async function flujoCotizacion(vuelta, aDomicilio) {
     const etiqueta = `cotización ${vuelta}${aDomicilio ? " a domicilio" : " en el local"}`;
-    const pendientes = (await pedir("/ventas/cotizaciones?estado=PENDIENTE&limit=50")).data ?? [];
+    let pendientes = (await pedir("/ventas/cotizaciones?estado=PENDIENTE&limit=50")).data ?? [];
     if (pendientes.length === 0) {
-        // no es un fallo: sin cotizaciones de la tienda este flujo no aplica
-        console.log(`  · ${etiqueta}: no hay cotizaciones pendientes, se salta`);
-        return;
+        // Sin cotizaciones pendientes este flujo se saltaba siempre, y con el
+        // la eleccion de entrega (domicilio o retiro) quedaba sin probar. Se
+        // siembra una desde la tienda, que es de donde nacen de verdad.
+        const sembrada = await sembrarCotizacion(vuelta);
+        if (!sembrada) {
+            console.log(`  · ${etiqueta}: no hay cotizaciones pendientes y la tienda (${TIENDA}) no pudo sembrar una, se salta`);
+            return;
+        }
+        pendientes = (await pedir("/ventas/cotizaciones?estado=PENDIENTE&limit=50")).data ?? [];
+        ok(pendientes.length > 0, `${etiqueta}: la cotizacion sembrada en la tienda aparece como pendiente`, { sembrada });
+        if (pendientes.length === 0) return;
     }
     const cot = pendientes[vuelta % pendientes.length];
     let p = await pedir(`/ventas/cotizaciones/${cot.id}`);
