@@ -114,9 +114,12 @@ for (const recurso of RECURSOS) {
     await esperarStatus(`/${recurso}?limit=0`, {}, 422, `${recurso}: limit=0`);
     await esperarStatus(`/${recurso}?limit=1000`, {}, 422, `${recurso}: limit por encima del máximo`);
     await esperarStatus(`/${recurso}?page=abc`, {}, 422, `${recurso}: page no numérico`);
-    await esperarStatus(`/${recurso}/abc`, {}, 422, `${recurso}: id no numérico`);
-    await esperarStatus(`/${recurso}/0`, {}, 422, `${recurso}: id 0`);
-    await esperarStatus(`/${recurso}/-1`, {}, 422, `${recurso}: id negativo`);
+    // 422 con PK numerica (el id no tiene forma de id) y 404 con PK de texto
+    // ('05', 'WEB', 'cm'): ahi "abc" o "-1" son codigos con forma valida que no
+    // existen. Lo que NUNCA es aceptable es un 500, y eso es lo que esto cuida.
+    await esperarStatus(`/${recurso}/abc`, {}, [422, 404], `${recurso}: id no numérico`);
+    await esperarStatus(`/${recurso}/0`, {}, [422, 404], `${recurso}: id 0`);
+    await esperarStatus(`/${recurso}/-1`, {}, [422, 404], `${recurso}: id negativo`);
     await esperarStatus(`/${recurso}/999999999`, {}, [404, 422], `${recurso}: id inexistente`);
     // una busqueda sin resultados es una lista vacia, no un error
     const sinNada = await pedir(`/${recurso}?q=zzz-no-existe-${unico}`);

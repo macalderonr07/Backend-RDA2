@@ -13,12 +13,14 @@ import { controladorRecurso } from "../../controllers/recursos.controller.js";
 import { autenticar, exigirPermiso } from "../../middlewares/autenticacion.js";
 import { paginacion, reglasPaginacion } from "../../middlewares/paginacion.js";
 import { manejarValidacion } from "../../middlewares/validacion.js";
-import { reglasId, reglasListado, reglasRecurso } from "../../middlewares/validarRecurso.js";
+import { reglasIdDe, reglasListado, reglasRecurso } from "../../middlewares/validarRecurso.js";
 import { RECURSOS } from "../../recursos/registro.js";
 
 export function montarRecursos(app) {
     for (const recurso of RECURSOS) {
         const c = controladorRecurso(recurso);
+        // La validacion del :id depende del tipo de la PK del recurso
+        const reglasId = reglasIdDe(recurso);
         const router = Router();
         router.use(autenticar);
         router.get("/opciones", c.opciones);

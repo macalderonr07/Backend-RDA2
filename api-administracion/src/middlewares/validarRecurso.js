@@ -91,9 +91,30 @@ export function reglasRecurso(recurso, { parcial = false, conPk = false } = {}) 
     return [desconocidos, ...campos.map((c) => regla(c, parcial))];
 }
 
+// Regla para los recursos cuya PK es un codigo de texto ('05', 'WEB', 'cm'):
+// ahi "abc" es un identificador con forma valida que simplemente no existe.
 export const reglasId = [
     param("id").isString().trim().isLength({ min: 1, max: 30 }).matches(/^[A-Za-z0-9-]+$/u).withMessage("Identificador no válido"),
 ];
+
+/**
+ * Validacion del :id segun el TIPO de la clave primaria en el modelo.
+ *
+ * Antes se usaba reglasId para todos los recursos, y con una PK numerica eso
+ * dejaba pasar "abc", "0" y "-1": el id llegaba hasta Oracle y la peticion
+ * volvia con 500 ("Error interno del servidor") en vez de 422. Lo encontro
+ * npm run flujos: 19 fallos con 500 y 58 con 404 donde correspondia 422.
+ *
+ * Con PK numerica se exige un entero >= 1 (422 si no lo es). Con PK de texto se
+ * mantiene la regla de forma: un codigo inexistente es un 404 legitimo.
+ */
+export function reglasIdDe(recurso) {
+    const tipo = recurso.modelo?.rawAttributes?.[recurso.pk]?.type?.key;
+    if (["INTEGER", "BIGINT", "DECIMAL", "DOUBLE", "FLOAT", "REAL"].includes(tipo)) {
+        return [param("id").isInt({ min: 1 }).withMessage("Identificador no válido").toInt()];
+    }
+    return reglasId;
+}
 
 export const reglasListado = [
     query("q").optional().isString().trim().isLength({ max: 80 }).withMessage("La búsqueda admite hasta 80 caracteres"),

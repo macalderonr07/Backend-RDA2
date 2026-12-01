@@ -44,6 +44,10 @@ function ordenDe(recurso, orden, dir) {
 
 export async function listar(recurso, { q = null, filtros = {}, limit, offset, orden, dir }) {
     const where = { ...filtros };
+    // Un recurso sin campos de busqueda (tipos-identificacion, canales-venta,
+    // descuentos-volumen) ignoraba el ?q= y devolvia la lista completa: el
+    // filtro mentia. Si se busca algo y no hay donde buscarlo, no coincide nada.
+    if (q && !recurso.buscar?.length) return { filas: [], total: 0 };
     if (q && recurso.buscar?.length) {
         // INSTR(LOWER(columna), texto) > 0: busqueda sin distinguir mayusculas y
         // sin comodines (un % o _ del usuario es texto). El valor va escapado
