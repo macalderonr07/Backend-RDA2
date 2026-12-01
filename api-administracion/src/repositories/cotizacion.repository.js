@@ -4,6 +4,8 @@
 // pedido y reserva el stock; si falta, la base dice que falta) o vencen a los
 // 14 dias (un job de la base las elimina).
 import { conUsuario, consulta, ESQUEMA, llamar } from "../config/db.js";
+import { m } from "../models/index.js";
+import { direccionDelCliente } from "./cliente.repository.js";
 import { AppError } from "../utils/AppError.js";
 
 const numero = (id) => `COT-${String(id).padStart(6, "0")}`;
@@ -111,9 +113,32 @@ export function agregarLinea(idCotizacion, { idPresentacion, cantidad }, idUsuar
     }).then((ok) => (ok ? detalle(idCotizacion) : null));
 }
 
-/** Confirma: la base crea el pedido (valida y reserva el stock). Devuelve el id del pedido. */
-export function confirmar(idCotizacion, idUsuario) {
-    return conUsuario(idUsuario, (t) => llamar(t, "fn_confirmar_cotizacion", { p_cotizacion: idCotizacion, p_usuario: idUsuario, p_vendedor: idUsuario }));
+/**
+ * Confirma: la base crea el pedido (valida y reserva el stock). Devuelve el id
+ * del pedido.
+ *
+ * Con `envio` ({ idDireccion, costo?, idTransportista? }) la entrega es A
+ * DOMICILIO y la direccion queda en la tabla envio dentro de la MISMA
+ * transaccion; sin envio, el cliente retira en el local. Es el mismo contrato
+ * que POST /ventas/pedidos: la cotizacion de la tienda no trae la direccion
+ * (el carrito no la pide), asi que se elige recien al confirmarla.
+ */
+export function confirmar(idCotizacion, { envio: envioPedido } = {}, idUsuario) {
+    // matchedData puede traer { envio: {} }: hay envio solo si trae su direccion
+    const envio = envioPedido?.idDireccion ? envioPedido : null;
+    return conUsuario(idUsuario, async (t) => {
+        const idPedido = await llamar(t, "fn_confirmar_cotizacion", { p_cotizacion: idCotizacion, p_usuario: idUsuario, p_vendedor: idUsuario });
+        if (envio) {
+            const [co] = await consulta(`SELECT id_cliente FROM ${ESQUEMA}.cotizacion WHERE id_cotizacion = :id`, { id: idCotizacion }, t);
+            // la direccion tiene que ser del mismo cliente de la cotizacion
+            await direccionDelCliente(t, co.id_cliente, envio.idDireccion);
+            await m.Envio.create(
+                { idPedido, idDireccion: envio.idDireccion, idTransportista: envio.idTransportista ?? null, costo: envio.costo ?? 0, idTarifaIva: "4" },
+                { transaction: t }
+            );
+        }
+        return idPedido;
+    });
 }
 
 /** Descarta una cotizacion pendiente (el cliente ya no la quiere). */

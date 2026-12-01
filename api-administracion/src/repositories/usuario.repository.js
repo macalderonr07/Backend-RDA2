@@ -96,6 +96,28 @@ export async function correoEstandar(nombres, apellidos, transaction) {
 export const DOMINIO = "comercialelite.ec";
 
 /**
+ * Si la identificacion ya es de otro empleado, devuelve el { error } que lo
+ * explica nombrando a su dueno (y si su usuario esta desactivado). null si
+ * esta libre.
+ */
+async function duplicadoPorIdentificacion(identificacion, transaction) {
+    const empleado = await m.Empleado.findOne({
+        where: { identificacion },
+        include: [{ model: m.Usuario, as: "usuario", attributes: ["correo", "activo"] }],
+        transaction,
+    });
+    if (!empleado) return null;
+    const quien = `${empleado.nombres} ${empleado.apellidos}`.trim();
+    const donde = empleado.usuario?.correo ? ` (${empleado.usuario.correo})` : "";
+    const estado = empleado.usuario && empleado.usuario.activo !== 1 ? ", con el usuario desactivado" : "";
+    return {
+        error: `La identificación ${identificacion} ya es de ${quien}${donde}${estado}`,
+        estado: 409,
+        detalles: [{ campo: "identificacion", mensaje: `Ya es de ${quien}${donde}${estado}` }],
+    };
+}
+
+/**
  * Alta de usuario con su ficha de empleado (el empleado se identifica por el
  * mismo id del usuario). El correo NO lo escribe nadie: sigue el estandar
  * (2 letras del nombre + primer apellido). { usuario } o { error }.
@@ -104,6 +126,15 @@ export function crear({ nombres, apellidos, idTipoIdentificacion, identificacion
     return conUsuario(idAutor, async (transaction) => {
         const correo = await correoEstandar(nombres, apellidos, transaction);
         if (!correo) return { error: "El nombre y el apellido deben tener letras para formar el usuario" };
+        // La identificacion es unica entre empleados. Sin este chequeo el INSERT
+        // choca contra la restriccion y Oracle devuelve ORA-00001, que el
+        // errorHandler traduce a "Ya existe un registro con esos datos": cierto,
+        // pero no dice QUE campo ni DE QUIEN es. Y como desactivar a alguien no
+        // libera su cedula, el choque suele ser contra un usuario que ya no
+        // aparece en la lista. El correo no puede chocar (correoEstandar busca
+        // uno libre), asi que este es el unico duplicado posible en el alta.
+        const duplicado = await duplicadoPorIdentificacion(identificacion, transaction);
+        if (duplicado) return duplicado;
         const u = await m.Usuario.create({ correo, hashClave, activo }, { transaction });
         if (!(await asignarRoles(u.idUsuario, roles, transaction))) return { error: "Rol desconocido" };
         await m.Empleado.create(

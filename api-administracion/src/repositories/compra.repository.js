@@ -10,7 +10,7 @@ import { AppError } from "../utils/AppError.js";
 import { ordenSql } from "../middlewares/paginacion.js";
 
 const ORDEN_OC = { id_orden_compra: "id_orden_compra", proveedor: "proveedor", oc_fecha: "oc_fecha", oc_fecha_entrega_esperada: "oc_fecha_entrega_esperada", valor_pactado: "valor_pactado", oc_estado: "oc_estado" };
-const ORDEN_COMPROBANTES = { numero: "numero", proveedor: "proveedor", emision: "emision", vencimiento: "vencimiento", total: "total", saldo: "saldo" };
+const ORDEN_COMPROBANTES = { numero: "numero", proveedor: "proveedor", emision: "emision", vencimiento: "vencimiento", total: "total", pagado: "pagado", saldo: "saldo" };
 
 export async function listarOrdenes({ estado = null, limit, offset, orden, dir }) {
     const where = estado ? "WHERE oc_estado = :estado" : "";
@@ -160,6 +160,34 @@ export function registrarComprobante(d, idUsuario) {
             p_iva: d.iva ?? 0,
             p_usuario: idUsuario,
             p_clave_acceso: d.claveAcceso ?? null,
+        })
+    );
+}
+
+/** Pagos ya registrados de un comprobante de compra (los del detalle). */
+export function pagosDeComprobante(idComprobanteCompra) {
+    return consulta(
+        `SELECT pp.id_pago_proveedor, pp.ppr_fecha AS fecha, mp.mpa_nombre AS metodo, pp.ppr_monto AS monto,
+                pp.ppr_referencia AS referencia
+         FROM ${ESQUEMA}.pago_proveedor pp JOIN ${ESQUEMA}.metodo_pago mp ON mp.id_metodo_pago = pp.id_metodo_pago
+         WHERE pp.id_comprobante_compra = :c ORDER BY pp.ppr_fecha, pp.id_pago_proveedor`,
+        { c: idComprobanteCompra }
+    );
+}
+
+/**
+ * Paga (total o parcialmente) un comprobante del proveedor. El saldo, el
+ * bloqueo y el permiso los hace cumplir la base (fn_registrar_pago_proveedor),
+ * como en el cobro al cliente: el dinero no se mueve desde el ORM.
+ */
+export function pagarComprobante(idComprobanteCompra, { idMetodoPago, monto, referencia }, idUsuario) {
+    return conUsuario(idUsuario, (t) =>
+        llamar(t, "fn_registrar_pago_proveedor", {
+            p_comprobante: idComprobanteCompra,
+            p_metodo: idMetodoPago,
+            p_monto: monto,
+            p_usuario: idUsuario,
+            p_referencia: referencia ?? null,
         })
     );
 }

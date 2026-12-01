@@ -5,6 +5,8 @@
 //   POST /ordenes/:id/estado          {estado EMITIDA|ANULADA|CERRADA}                                      (COMPRA_GESTIONAR)
 //   POST /ordenes/:id/recepciones     {lineas:[{idDetalleOrdenCompra, cantidad, codigoLote?, costoUnitario?}], idComprobanteCompra?} (INV_RECEPCIONAR)
 //   GET  /comprobantes                cuentas por pagar | POST /comprobantes (COMPRA_GESTIONAR)
+//   GET  /comprobantes/:id/pagos      pagos ya hechos de ese comprobante
+//   POST /comprobantes/:id/pagos      {idMetodoPago, monto, referencia?}   (PAGO_REGISTRAR)
 //   GET  /por-facturar                recepciones sin factura del proveedor
 import { Router } from "express";
 import { body, query } from "express-validator";
@@ -83,6 +85,20 @@ router.post(
     body("claveAcceso").optional({ values: "falsy" }).matches(/^\d{49}$/).withMessage("La clave de acceso tiene 49 dígitos"),
     manejarValidacion,
     c.registrarComprobante
+);
+// Pagar al proveedor. El permiso es el mismo que cobrarle al cliente
+// (PAGO_REGISTRAR): quien mueve caja, la mueve en las dos direcciones.
+router.get("/comprobantes/:id/pagos", idParam(), manejarValidacion, c.pagosComprobante);
+router.post(
+    "/comprobantes/:id/pagos",
+    exigirPermiso("PAGO_REGISTRAR"),
+    idParam(),
+    id("idMetodoPago", { etiqueta: "Forma de pago" }),
+    numero("monto", "dinero", { etiqueta: "Monto", minimo: 0 }),
+    body("referencia").optional({ values: "falsy" }).isString().trim().matches(/^[A-Za-z0-9 .#/-]{1,60}$/)
+        .withMessage("Referencia: letras, dígitos y - / # (hasta 60)"),
+    manejarValidacion,
+    c.pagarComprobante
 );
 router.get("/por-facturar", c.porFacturar);
 

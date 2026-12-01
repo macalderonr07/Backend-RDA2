@@ -9,6 +9,7 @@
     "semilla": "node scripts/semilla-admin.mjs",
     "clave": "node scripts/restablecer-clave.mjs",
     "humo": "node scripts/humo.mjs",
+    "flujos": "node scripts/flujos.mjs",
     "modelos": "node scripts/generar-modelos.mjs"
   },
   "keywords": [],
