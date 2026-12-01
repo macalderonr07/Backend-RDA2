@@ -96,13 +96,18 @@ export async function correoEstandar(nombres, apellidos, transaction) {
 export const DOMINIO = "comercialelite.ec";
 
 /**
- * Si la identificacion ya es de otro empleado, devuelve el { error } que lo
- * explica nombrando a su dueno (y si su usuario esta desactivado). null si
- * esta libre.
+ * Si el par (tipo de identificacion, identificacion) ya es de otro empleado,
+ * devuelve el { error } que lo explica nombrando a su dueno (y si su usuario
+ * esta desactivado). null si esta libre.
+ *
+ * El unico de la base es COMPUESTO: AK_EMPLEADO_IDENTIFICACION sobre
+ * (ID_TIPO_IDENTIFICACION, EPL_IDENTIFICACION). El mismo numero puede existir
+ * como cedula y como pasaporte, asi que filtrar solo por el numero rechazaria
+ * altas que la base si acepta.
  */
-async function duplicadoPorIdentificacion(identificacion, transaction) {
+async function duplicadoPorIdentificacion(idTipoIdentificacion, identificacion, transaction) {
     const empleado = await m.Empleado.findOne({
-        where: { identificacion },
+        where: { idTipoIdentificacion, identificacion },
         include: [{ model: m.Usuario, as: "usuario", attributes: ["correo", "activo"] }],
         transaction,
     });
@@ -133,7 +138,7 @@ export function crear({ nombres, apellidos, idTipoIdentificacion, identificacion
         // libera su cedula, el choque suele ser contra un usuario que ya no
         // aparece en la lista. El correo no puede chocar (correoEstandar busca
         // uno libre), asi que este es el unico duplicado posible en el alta.
-        const duplicado = await duplicadoPorIdentificacion(identificacion, transaction);
+        const duplicado = await duplicadoPorIdentificacion(idTipoIdentificacion, identificacion, transaction);
         if (duplicado) return duplicado;
         const u = await m.Usuario.create({ correo, hashClave, activo }, { transaction });
         if (!(await asignarRoles(u.idUsuario, roles, transaction))) return { error: "Rol desconocido" };
