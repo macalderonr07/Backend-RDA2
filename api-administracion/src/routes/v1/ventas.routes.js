@@ -2,6 +2,7 @@
 //   GET  /pedidos                 todos los canales (?estado, ?canal, ?q cliente o numero)
 //   GET  /pedidos/:id             lineas, totales, pagos, historial, comprobantes
 //   POST /pedidos                 venta en tienda/WhatsApp {idCliente, canal TDA|WSP, lineas[], observacion?} (VENTA_REGISTRAR)
+//   PUT  /pedidos/:id/lineas      corrige un pedido aun sin cobrar {lineas[]}           (VENTA_REGISTRAR)
 //   POST /pedidos/:id/pagos       {idMetodoPago, monto, referencia?}                    (PAGO_REGISTRAR)
 //   POST /pedidos/:id/factura     {idDatosFacturacion, idPuntoEmision, tipo 01|02, plazoDias?} (VENTA_FACTURAR)
 //   POST /pedidos/:id/estado      {estado DES|ENT|CAN, observacion?}   (PEDIDO_DESPACHAR o VENTA_REGISTRAR)
@@ -139,10 +140,38 @@ router.patch("/cotizaciones/:id/lineas/:idLinea", registrar, idParam(), idParam(
 router.delete("/cotizaciones/:id/lineas/:idLinea", registrar, idParam(), idParam("idLinea"), manejarValidacion, cot.quitarLinea);
 router.post("/cotizaciones/:id/lineas", registrar, idParam(), body("idPresentacion").isInt({ min: 1 }).withMessage("Elige la forma de venta").toInt(),
     body("cantidad").isFloat({ gt: 0, max: 100000 }).withMessage("Cantidad: mayor que 0").toFloat(), manejarValidacion, cot.agregarLinea);
-router.post("/cotizaciones/:id/confirmar", registrar, idParam(), manejarValidacion, cot.confirmar);
+// Al confirmar se decide la entrega: con envio.idDireccion va a domicilio (la
+// direccion queda en la tabla envio); sin envio, el cliente retira en el local.
+// Mismo contrato que POST /pedidos: la tienda no pide la direccion en el
+// carrito, asi que se elige recien aqui.
+router.post(
+    "/cotizaciones/:id/confirmar",
+    registrar,
+    idParam(),
+    body("envio").optional({ values: "null" }).isObject().withMessage("Envío no válido"),
+    body("envio.idDireccion").if(body("envio").exists({ values: "null" })).isInt({ min: 1 }).withMessage("Elige la dirección de entrega").toInt(),
+    numero("envio.costo", "dinero", { etiqueta: "Costo del envío", opcional: true }),
+    body("envio.idTransportista").optional({ values: "falsy" }).isInt({ min: 1 }).toInt(),
+    manejarValidacion,
+    cot.confirmar
+);
 router.delete("/cotizaciones/:id", registrar, idParam(), manejarValidacion, cot.descartar);
 
 router.post("/clientes/:id/direcciones", exigirPermiso("VENTA_REGISTRAR"), idParam(), ...reglasDireccion(""), manejarValidacion, c.agregarDireccion);
+// Corregir un pedido antes de cobrarlo: reemplaza TODAS sus lineas (la base
+// exige PEN y sin pagos, libera la reserva vieja y vuelve a reservar).
+router.put(
+    "/pedidos/:id/lineas",
+    exigirPermiso("VENTA_REGISTRAR"),
+    idParam(),
+    lista("lineas", { min: 1, max: 100, etiqueta: "Líneas" }),
+    body("lineas.*.idPresentacion").isInt({ min: 1 }).withMessage("Elige el producto de cada línea").toInt(),
+    numero("lineas.*.cantidad", "cantidad", { etiqueta: "Cantidad", minimo: 0 }),
+    body("lineas.*.idLote").optional({ values: "falsy" }).isInt({ min: 1 }).toInt(),
+    numero("lineas.*.valorFinal", "dinero", { etiqueta: "Valor pactado", opcional: true }),
+    manejarValidacion,
+    c.editarLineas
+);
 router.post(
     "/pedidos/:id/pagos",
     exigirPermiso("PAGO_REGISTRAR"),

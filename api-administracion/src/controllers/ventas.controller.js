@@ -35,6 +35,15 @@ export const crear = accion(async (req, res) => {
     res.status(201).location(`/api/v1/ventas/pedidos/${id}`).json(RespuestaFactory.exito(await repo.detallePedido(id)));
 });
 
+// Corrige las lineas de un pedido todavia sin cobrar (la base exige PEN y sin pagos)
+export const editarLineas = accion(async (req, res) => {
+    if (!req.usuario.esEmpleado) {
+        throw new AppError("Para corregir ventas tu usuario necesita su ficha de empleado (Talento humano)", 409);
+    }
+    await repo.editarPedido(req.params.id, datos(req), req.usuario.idUsuario);
+    res.status(200).json(RespuestaFactory.exito(await repo.detallePedido(req.params.id)));
+});
+
 export const pagar = accion(async (req, res) => {
     await repo.registrarPago(req.params.id, datos(req), req.usuario.idUsuario);
     res.status(201).json(RespuestaFactory.exito(await repo.detallePedido(req.params.id)));

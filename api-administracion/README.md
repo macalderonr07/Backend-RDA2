@@ -53,7 +53,20 @@ npm start                # http://localhost:5070
 
 # 5. Prueba de humo (con la API corriendo): 55 pruebas de punta a punta
 npm run humo
+
+# 6. Banco de pruebas de flujo (~1000): contrato, validación, permisos y
+#    flujos completos repetidos. OJO: el último bloque escribe en la base.
+npm run flujos
+REPETICIONES=0 npm run flujos   # solo lo que NO escribe (~590 pruebas)
 ```
+
+`npm run humo` avisa si algo se rompió; `npm run flujos` es más ancho. Sus
+cuatro primeros bloques solo leen o esperan rechazos (matriz de token,
+paginación e ids sobre los 25 recursos genéricos y los módulos de negocio,
+cuerpos inválidos y permisos de un usuario de bodega), así que se pueden
+correr cuantas veces haga falta. El quinto repite los flujos completos
+(venta con corrección, cotización con sus dos entregas, compra con su pago al
+proveedor, alta de usuarios) y sí deja datos: `REPETICIONES` lo gradúa.
 
 > **Puerto**: 5070, no 5060. El 5060 (SIP) está en la lista de puertos
 > prohibidos del estándar fetch: ni Node ni los navegadores se conectan a él.
@@ -201,6 +214,7 @@ scripts/generar-modelos.mjs  modelos Sequelize desde el diccionario de Oracle
 scripts/semilla-admin.mjs    primer administrador
 scripts/restablecer-clave.mjs restablece la clave de un usuario (sin pasar por la API)
 scripts/humo.mjs             prueba de humo de punta a punta
+scripts/flujos.mjs           banco de pruebas de flujo (contrato, permisos, flujos repetidos)
 src/
   server.js, app.js          arranque y ensamblado (json, CORS, correlación, log, routers, 404, errores)
   config/env.js, db.js       .env y Singleton de Sequelize; conUsuario / llamar / consulta

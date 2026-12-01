@@ -45,7 +45,8 @@ export const agregarLinea = accion(async (req, res) => {
 });
 
 export const confirmar = accion(async (req, res) => {
-    const idPedido = await repo.confirmar(req.params.id, req.usuario.idUsuario);
+    // con envio.idDireccion es a domicilio; sin el, retira en el local
+    const idPedido = await repo.confirmar(req.params.id, matchedData(req, { locations: ["body"] }), req.usuario.idUsuario);
     res.status(201).json(RespuestaFactory.exito({ idPedido }));
 });
 

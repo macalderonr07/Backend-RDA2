@@ -56,6 +56,15 @@ export const registrarComprobante = accion(async (req, res) => {
     res.status(201).json(RespuestaFactory.exito({ idComprobanteCompra: id }));
 });
 
+export const pagosComprobante = accion(async (req, res) => {
+    res.status(200).json(RespuestaFactory.exito(await repo.pagosDeComprobante(Number(req.params.id))));
+});
+
+export const pagarComprobante = accion(async (req, res) => {
+    const id = await repo.pagarComprobante(Number(req.params.id), datos(req), req.usuario.idUsuario);
+    res.status(201).json(RespuestaFactory.exito({ idPagoProveedor: id }));
+});
+
 export const porFacturar = accion(async (_req, res) => {
     res.status(200).json(RespuestaFactory.exito(await repo.recepcionesPorFacturar()));
 });

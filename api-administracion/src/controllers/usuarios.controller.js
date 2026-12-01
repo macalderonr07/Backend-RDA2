@@ -42,7 +42,9 @@ export async function crear(req, res, next) {
             { ...empleado, hashClave: await crearHashClave(clave), roles: codigos, activo: activo ?? 1 },
             req.usuario.idUsuario
         );
-        if (r.error) throw new AppError(r.error, 422);
+        // el repositorio puede precisar el status y senalar el campo culpable
+        // (p. ej. la cedula repetida): si no, 422 como el resto de los rechazos
+        if (r.error) throw new AppError(r.error, r.estado ?? 422, r.detalles ?? null);
         res.status(201).json(RespuestaFactory.exito(r.usuario));
     } catch (err) {
         next(err);

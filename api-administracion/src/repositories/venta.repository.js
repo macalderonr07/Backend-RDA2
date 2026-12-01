@@ -72,17 +72,23 @@ export async function detallePedido(idPedido) {
     );
     if (!cab) return null;
     const lineas = await consulta(
-        `SELECT dv.id_detalle_pedido, v.var_sku, pr.prd_nombre, pre.pre_descripcion AS presentacion, dv.dpe_cantidad AS cantidad,
-                dv.dpe_precio_unitario AS precio,
+        // id_presentacion, la pieza reservada, los limites de venta y el
+        // disponible viajan para poder CORREGIR el pedido mientras sigue
+        // pendiente (PUT /pedidos/:id/lineas los necesita para precargarlo)
+        `SELECT dv.id_detalle_pedido, dv.id_presentacion, v.var_sku, pr.prd_nombre, pre.pre_descripcion AS presentacion,
+                dv.dpe_cantidad AS cantidad, dv.dpe_precio_unitario AS precio,
                 ROUND(dv.dpe_precio_unitario * (1 + dv.tiv_porcentaje / 100), 2) AS precio_con_iva,
                 dv.base_imponible + dv.iva AS total_con_iva, dv.pct_oferta, dv.pct_volumen, dv.descuento_total, dv.base_imponible, dv.iva,
-                l.lot_codigo_proveedor AS pieza
+                d.id_lote_reservado, l.lot_codigo_proveedor AS pieza,
+                pre.pre_cantidad_minima AS cantidad_minima, pre.pre_incremento AS incremento,
+                ca.precio_final_con_iva, ca.disponible
          FROM ${ESQUEMA}.v_detalle_pedido_valor dv
          JOIN ${ESQUEMA}.presentacion pre ON pre.id_presentacion = dv.id_presentacion
          JOIN ${ESQUEMA}.variante v ON v.id_variante = dv.id_variante
          JOIN ${ESQUEMA}.producto pr ON pr.id_producto = v.id_producto
          JOIN ${ESQUEMA}.detalle_pedido d ON d.id_detalle_pedido = dv.id_detalle_pedido
          LEFT JOIN ${ESQUEMA}.lote l ON l.id_lote = d.id_lote_reservado
+         LEFT JOIN ${ESQUEMA}.v_catalogo ca ON ca.id_presentacion = dv.id_presentacion
          WHERE dv.id_pedido = :pedido
          ORDER BY dv.id_detalle_pedido`,
         { pedido: idPedido }
@@ -164,6 +170,29 @@ export function crearPedido({ idCliente, canal, lineas, observacion, envio: envi
         }
         return idPedido;
     });
+}
+
+/**
+ * Corregir un pedido ANTES de cobrarlo: reemplaza sus lineas. La base
+ * (fn_editar_pedido) exige que siga en PEN y sin pagos, libera la reserva
+ * vieja y vuelve a reservar con las mismas reglas que al crearlo. Si el stock
+ * ya no alcanza, no se pierde nada: la transaccion entera se deshace.
+ */
+export function editarPedido(idPedido, { lineas }, idUsuario) {
+    return conUsuario(idUsuario, (t) =>
+        llamar(t, "fn_editar_pedido", {
+            p_pedido: idPedido,
+            p_lineas: JSON.stringify(
+                lineas.map((l) => ({
+                    id_presentacion: l.idPresentacion,
+                    cantidad: l.cantidad,
+                    ...(l.idLote ? { id_lote: l.idLote } : {}),
+                    ...(l.valorFinal != null ? { valor_final: l.valorFinal } : {}),
+                }))
+            ),
+            p_usuario: idUsuario,
+        })
+    );
 }
 
 /**
