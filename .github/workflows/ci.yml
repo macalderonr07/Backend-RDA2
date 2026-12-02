@@ -11,10 +11,9 @@
 #                   desde cero (esquema, logica, su suite de pruebas y las
 #                   migraciones), comprueba que una segunda corrida no repita
 #                   ninguna, levanta las dos APIs y corre humo, la comparacion
-#                   cache vs Oracle y las pruebas de flujo.
-#   panel        -> lo mismo, pero con una base limpia para el: clona el
-#                   repositorio del panel y corre su verificacion en Chromium
-#                   contra las dos APIs (accesibilidad, teclado y flujos).
+#                   cache vs Oracle, las pruebas de flujo y —clonando el
+#                   repositorio del panel— su verificacion en Chromium contra
+#                   las dos APIs (accesibilidad, teclado y flujos).
 #
 # Las claves de la base y del JWT se generan al azar en cada corrida y se
 # enmascaran en el log: el repositorio no guarda ninguna.
@@ -277,120 +276,12 @@ jobs:
           ORACLE_SCHEMA: PRODUCCION
         run: npm run flujos
 
-      - name: Logs de las APIs (si algo falló)
-        if: failure()
-        run: tail -n 80 logs/*.log || true
-
-  # El panel de administracion vive en OTRO repositorio (publico, no hace falta
-  # token) y su verificacion en navegador necesita la API viva: es la unica suite
-  # del proyecto que no corria en ninguna parte, porque en Windows no hay con que
-  # levantar Oracle. Va en su PROPIO job, con su base recien instalada: la suite
-  # da por sentado el catalogo sembrado (toma el primer producto con ?limit=1), y
-  # las pruebas de flujo del otro job dejan cientos de filas nuevas.
-  panel:
-    name: Panel en Chromium (Oracle + Redis + APIs + navegador)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: calidad
-    services:
-      oracle:
-        image: gvenzl/oracle-free:slim-faststart
-        env:
-          ORACLE_RANDOM_PASSWORD: "true"
-          TZ: America/Guayaquil
-        ports:
-          - 1521:1521
-        options: >-
-          --health-cmd healthcheck.sh
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 40
-      redis:
-        image: redis:7.4-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 20
-    env:
-      ORACLE_CONNECT_STRING: localhost:1521/FREEPDB1
-      REDIS_URL: redis://localhost:6379
-      ADMIN_CORREO: admin@comercialelite.ec
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            api-tienda/package-lock.json
-            api-administracion/package-lock.json
-
-      - name: Generar claves de esta corrida (enmascaradas)
-        run: |
-          gen() { echo "C$(openssl rand -hex 12)"; }
-          for v in CLAVE_PRODUCCION CLAVE_ECOMMERCE CLAVE_APP_WEB CLAVE_APP_ADMIN; do
-            c="$(gen)"; echo "::add-mask::$c"; echo "$v=$c" >> "$GITHUB_ENV"
-          done
-          c="Ci$(openssl rand -hex 10)X9"; echo "::add-mask::$c"; echo "ADMIN_CLAVE=$c" >> "$GITHUB_ENV"
-          c="$(openssl rand -hex 32)"; echo "::add-mask::$c"; echo "JWT_SECRETO=$c" >> "$GITHUB_ENV"
-
-      - name: Instalar la base desde cero (esquema, lógica, pruebas de la base y migraciones)
-        env:
-          MOTOR: docker
-          CONTENEDOR: ${{ job.services.oracle.id }}
-        run: ./base-de-datos/instalar.sh
-
-      # Lo mismo que hace primera-vez.sh al actualizar el servidor: una segunda
-      # corrida no debe repetir ninguna migracion (el registro las salta).
-      - name: Actualizar sobre la base ya instalada (no repite migraciones)
-        env:
-          MOTOR: docker
-          CONTENEDOR: ${{ job.services.oracle.id }}
-        run: |
-          salida="$(./base-de-datos/instalar.sh)"
-          echo "$salida"
-          grep -q "Base lista: 0 migraciones nuevas aplicadas" <<<"$salida"
-
-      - name: Instalar dependencias de las APIs
-        run: |
-          (cd api-tienda && npm ci --no-fund --no-audit)
-          (cd api-administracion && npm ci --no-fund --no-audit)
-
-      - name: Primer administrador (semilla)
-        working-directory: api-administracion
-        env:
-          ORACLE_USER: app_admin
-          ORACLE_PASSWORD: ${{ env.CLAVE_APP_ADMIN }}
-          ORACLE_SCHEMA: PRODUCCION
-        run: npm run semilla
-
-      - name: Levantar las dos APIs
-        # NODE_ENV=development a proposito: aqui las APIs y las paginas de prueba
-        # viven en localhost, asi que el CORS tiene que admitir el loopback. En el
-        # servidor publico el Dockerfile fija NODE_ENV=production y queda cerrado.
-        run: |
-          mkdir -p logs
-          (cd api-tienda && NODE_ENV=development PORT=5050 ORACLE_USER=app_web ORACLE_PASSWORD="$CLAVE_APP_WEB" ORACLE_SCHEMA=ECOMMERCE \
-            nohup node src/server.js > ../logs/api-tienda.log 2>&1 &)
-          (cd api-administracion && NODE_ENV=development PORT=5070 ORACLE_USER=app_admin ORACLE_PASSWORD="$CLAVE_APP_ADMIN" ORACLE_SCHEMA=PRODUCCION \
-            nohup node src/server.js > ../logs/api-administracion.log 2>&1 &)
-          for i in $(seq 1 30); do
-            t=$(curl -s -o /dev/null -w '%{http_code}' localhost:5050/api/v1/productos || true)
-            a=$(curl -s -o /dev/null -w '%{http_code}' localhost:5070/api/v1/meta || true)
-            [ "$t" = "200" ] && [ "$a" = "401" ] && { echo "APIs arriba (tienda $t, administración $a sin token)"; exit 0; }
-            sleep 2
-          done
-          echo "Las APIs no respondieron"; exit 1
-
-      # El panel de administracion vive en OTRO repositorio (publico) y su
-      # verificacion necesita la API viva: es la unica suite del proyecto que no
-      # se podia correr en ninguna parte (en Windows no hay con que levantar
-      # Oracle). Aqui ya estan Oracle, Redis y las dos APIs arriba, asi que se
-      # clona el panel, se instala Chromium y se corre contra ellas.
+      # El panel vive en OTRO repositorio (publico, no hace falta token) y su
+      # verificacion en navegador necesita la API viva: es la unica suite del
+      # proyecto que no corria en ninguna parte, porque en Windows no hay con que
+      # levantar Oracle. Va al final, DESPUES de humo y flujos, porque da por
+      # sentada una base usada: pide el menu movil de ordenar (que solo aparece
+      # con mas de 3 filas) y un reporte con ventas en los ultimos 30 dias.
       - name: Traer el panel de administración (macalderonr07/frontend-RDA2)
         uses: actions/checkout@v5
         with:
