@@ -8,9 +8,12 @@
 #   contenedores -> construye las imágenes de las dos APIs (Dockerfile) y
 #                   valida despliegue/docker-compose.yml y el Caddyfile.
 #   integracion  -> Oracle 23 Free y Redis como servicios: instala la base
-#                   desde cero (esquema, lógica, su suite de pruebas y las 18
-#                   migraciones), levanta las dos APIs y corre sus pruebas de
-#                   humo y la comparación caché vs Oracle.
+#                   desde cero (esquema, lógica, su suite de pruebas y las
+#                   migraciones), comprueba que una segunda corrida no repita
+#                   ninguna, levanta las dos APIs y corre humo, la comparación
+#                   caché vs Oracle, las pruebas de flujo y —clonando el
+#                   repositorio del panel— su verificación en Chromium contra
+#                   las APIs vivas (accesibilidad, teclado y flujos).
 #
 # Las claves de la base y del JWT se generan al azar en cada corrida y se
 # enmascaran en el log: el repositorio no guarda ninguna.
@@ -268,6 +271,31 @@ jobs:
           ORACLE_PASSWORD: ${{ env.CLAVE_APP_ADMIN }}
           ORACLE_SCHEMA: PRODUCCION
         run: npm run flujos
+
+      # El panel de administracion vive en OTRO repositorio (publico) y su
+      # verificacion necesita la API viva: es la unica suite del proyecto que no
+      # se podia correr en ninguna parte (en Windows no hay con que levantar
+      # Oracle). Aqui ya estan Oracle, Redis y las dos APIs arriba, asi que se
+      # clona el panel, se instala Chromium y se corre contra ellas.
+      - name: Traer el panel de administración (macalderonr07/frontend-RDA2)
+        uses: actions/checkout@v5
+        with:
+          repository: macalderonr07/frontend-RDA2
+          path: panel
+
+      - name: Dependencias y Chromium del panel
+        working-directory: panel
+        run: |
+          npm ci --no-fund --no-audit
+          npx playwright install --with-deps chromium
+
+      # axe-core (WCAG 2.2 AA) en cada pantalla en claro, oscuro y 375 px;
+      # teclado y foco; errores accesibles; y los flujos del CRUD generico, el
+      # alta de producto y el cambio de precio. ADMIN_CORREO y ADMIN_CLAVE ya
+      # estan en el entorno del job.
+      - name: Panel en Chromium contra las dos APIs
+        working-directory: panel
+        run: npm run verificar
 
       - name: Logs de las APIs (si algo falló)
         if: failure()
