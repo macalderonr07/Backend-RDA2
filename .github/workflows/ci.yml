@@ -26,6 +26,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      panel_ref:
+        description: "Rama o commit del panel (macalderonr07/frontend-RDA2) a verificar; por defecto su main"
+        default: main
 
 permissions:
   contents: read
@@ -391,6 +395,10 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: macalderonr07/frontend-RDA2
+          # Normalmente el main del panel, que es lo publicado. Una corrida a
+          # mano (workflow_dispatch) puede apuntar a una rama suya para probar
+          # un arreglo del panel antes de mergearlo.
+          ref: ${{ inputs.panel_ref || 'main' }}
           path: panel
 
       - name: Dependencias y Chromium del panel
