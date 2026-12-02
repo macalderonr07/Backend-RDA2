@@ -10,6 +10,7 @@
     "clave": "node scripts/restablecer-clave.mjs",
     "humo": "node scripts/humo.mjs",
     "flujos": "node scripts/flujos.mjs",
+    "contrato": "node scripts/contrato-recursos.mjs",
     "modelos": "node scripts/generar-modelos.mjs"
   },
   "keywords": [],

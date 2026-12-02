@@ -487,3 +487,13 @@ export const RECURSOS = [
 ];
 
 export const RECURSO_POR_RUTA = new Map(RECURSOS.map((r) => [r.ruta, r]));
+
+/**
+ * La clave primaria del recurso es numerica (y no un codigo de texto como los
+ * del SRI: "05", "WEB", "cm"). Lo dice el MODELO, no el registro, para que no
+ * haya dos verdades. Lo usan la validacion del :id (validarRecurso.js) y
+ * GET /api/v1/meta, que lo publica como "idNumerico" para que el frontend y
+ * las pruebas sepan que esperar de una ruta con id.
+ */
+export const claveNumerica = (recurso) =>
+    ["INTEGER", "BIGINT", "DECIMAL", "DOUBLE", "FLOAT", "REAL"].includes(recurso?.modelo?.rawAttributes?.[recurso.pk]?.type?.key);

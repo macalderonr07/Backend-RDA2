@@ -71,6 +71,13 @@ jobs:
       - name: Express y el driver de Oracle cargan
         run: node -e 'import("express").then(()=>import("oracledb")).then(o=>console.log("express ok · oracledb", o.default.versionString))'
 
+      # Monta solo la validacion de los recursos genericos: ids y listados mal
+      # formados. No necesita Oracle, asi que el error salta aqui en segundos y
+      # no 3 minutos despues, en el job de integracion.
+      - name: Contrato de entrada de los recursos genéricos
+        if: matrix.api == 'api-administracion'
+        run: npm run contrato
+
   seguridad:
     name: Seguridad
     runs-on: ubuntu-latest

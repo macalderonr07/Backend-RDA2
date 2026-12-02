@@ -51,19 +51,32 @@ npm run semilla
 # 4. API
 npm start                # http://localhost:5070
 
-# 5. Prueba de humo (con la API corriendo): 55 pruebas de punta a punta
+# 5. Contrato de entrada de los recursos (364 comprobaciones). No necesita la
+#    base ni la API: monta solo las cadenas de validación. Es el que corre en
+#    el job de calidad del CI.
+npm run contrato
+
+# 6. Prueba de humo (con la API corriendo): 55 pruebas de punta a punta
 npm run humo
 
-# 6. Banco de pruebas de flujo (~1000): contrato, validación, permisos y
+# 7. Banco de pruebas de flujo (~1000): contrato, validación, permisos y
 #    flujos completos repetidos. OJO: el último bloque escribe en la base.
 npm run flujos
 REPETICIONES=0 npm run flujos   # solo lo que NO escribe (~590 pruebas)
 ```
 
+`npm run contrato` es el único que corre en cualquier máquina: comprueba qué
+hace la API con un identificador o un listado mal formados —un id no numérico,
+un 0, un negativo, un `?q=` larguísimo— sin levantar Oracle, porque monta solo
+la validación de cada recurso. Avisa en segundos si un recurso nuevo se
+desalinea del contrato.
+
 `npm run humo` avisa si algo se rompió; `npm run flujos` es más ancho. Sus
 cuatro primeros bloques solo leen o esperan rechazos (matriz de token,
-paginación e ids sobre los 25 recursos genéricos y los módulos de negocio,
-cuerpos inválidos y permisos de un usuario de bodega), así que se pueden
+paginación, ids y búsqueda sobre los recursos genéricos —la lista y la forma de
+cada uno salen de `GET /meta`, así un recurso nuevo entra solo— y los módulos
+de negocio, cuerpos inválidos y permisos de un usuario de bodega), así que se
+pueden
 correr cuantas veces haga falta. El quinto repite los flujos completos
 (venta con corrección, cotización con sus dos entregas, compra con su pago al
 proveedor, alta de usuarios) y sí deja datos: `REPETICIONES` lo gradúa.

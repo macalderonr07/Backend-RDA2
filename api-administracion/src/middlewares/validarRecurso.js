@@ -8,7 +8,7 @@
 //  - Las claves foraneas se convierten a entero; la existencia la garantiza la
 //    base (ORA-02291 -> 422 en el errorHandler).
 import { body, param, query } from "express-validator";
-import { RECURSO_POR_RUTA } from "../recursos/registro.js";
+import { claveNumerica, RECURSO_POR_RUTA } from "../recursos/registro.js";
 import { PATRONES, identificacionValida, regex } from "../utils/patrones.js";
 
 const PATRON_POR_TIPO = {
@@ -109,8 +109,7 @@ export const reglasId = [
  * mantiene la regla de forma: un codigo inexistente es un 404 legitimo.
  */
 export function reglasIdDe(recurso) {
-    const tipo = recurso.modelo?.rawAttributes?.[recurso.pk]?.type?.key;
-    if (["INTEGER", "BIGINT", "DECIMAL", "DOUBLE", "FLOAT", "REAL"].includes(tipo)) {
+    if (claveNumerica(recurso)) {
         return [param("id").isInt({ min: 1 }).withMessage("Identificador no válido").toInt()];
     }
     return reglasId;
