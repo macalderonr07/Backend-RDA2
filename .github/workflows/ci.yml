@@ -8,9 +8,12 @@
 #   contenedores -> construye las imágenes de las dos APIs (Dockerfile) y
 #                   valida despliegue/docker-compose.yml y el Caddyfile.
 #   integracion  -> Oracle 23 Free y Redis como servicios: instala la base
-#                   desde cero (esquema, lógica, su suite de pruebas y las 18
-#                   migraciones), levanta las dos APIs y corre sus pruebas de
-#                   humo y la comparación caché vs Oracle.
+#                   desde cero (esquema, logica, su suite de pruebas y las
+#                   migraciones), comprueba que una segunda corrida no repita
+#                   ninguna, levanta las dos APIs y corre humo, la comparacion
+#                   cache vs Oracle, las pruebas de flujo y —clonando el
+#                   repositorio del panel— su verificacion en Chromium contra
+#                   las dos APIs (accesibilidad, teclado y flujos).
 #
 # Las claves de la base y del JWT se generan al azar en cada corrida y se
 # enmascaran en el log: el repositorio no guarda ninguna.
@@ -22,6 +25,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      panel_ref:
+        description: "Rama o commit del panel (macalderonr07/frontend-RDA2) a verificar; por defecto su main"
+        default: main
 
 permissions:
   contents: read
@@ -70,6 +77,13 @@ jobs:
 
       - name: Express y el driver de Oracle cargan
         run: node -e 'import("express").then(()=>import("oracledb")).then(o=>console.log("express ok · oracledb", o.default.versionString))'
+
+      # Monta solo la validacion de los recursos genericos: ids y listados mal
+      # formados. No necesita Oracle, asi que el error salta aqui en segundos y
+      # no 3 minutos despues, en el job de integracion.
+      - name: Contrato de entrada de los recursos genéricos
+        if: matrix.api == 'api-administracion'
+        run: npm run contrato
 
   seguridad:
     name: Seguridad
@@ -212,11 +226,14 @@ jobs:
         run: npm run semilla
 
       - name: Levantar las dos APIs
+        # NODE_ENV=development a proposito: aqui las APIs y las paginas de prueba
+        # viven en localhost, asi que el CORS tiene que admitir el loopback. En el
+        # servidor publico el Dockerfile fija NODE_ENV=production y queda cerrado.
         run: |
           mkdir -p logs
-          (cd api-tienda && PORT=5050 ORACLE_USER=app_web ORACLE_PASSWORD="$CLAVE_APP_WEB" ORACLE_SCHEMA=ECOMMERCE \
+          (cd api-tienda && NODE_ENV=development PORT=5050 ORACLE_USER=app_web ORACLE_PASSWORD="$CLAVE_APP_WEB" ORACLE_SCHEMA=ECOMMERCE \
             nohup node src/server.js > ../logs/api-tienda.log 2>&1 &)
-          (cd api-administracion && PORT=5070 ORACLE_USER=app_admin ORACLE_PASSWORD="$CLAVE_APP_ADMIN" ORACLE_SCHEMA=PRODUCCION \
+          (cd api-administracion && NODE_ENV=development PORT=5070 ORACLE_USER=app_admin ORACLE_PASSWORD="$CLAVE_APP_ADMIN" ORACLE_SCHEMA=PRODUCCION \
             nohup node src/server.js > ../logs/api-administracion.log 2>&1 &)
           for i in $(seq 1 30); do
             t=$(curl -s -o /dev/null -w '%{http_code}' localhost:5050/api/v1/productos || true)
@@ -245,6 +262,49 @@ jobs:
           ORACLE_PASSWORD: ${{ env.CLAVE_APP_ADMIN }}
           ORACLE_SCHEMA: PRODUCCION
         run: npm run humo
+
+      # ~900 pruebas: contrato de los recursos, validacion de cuerpos, permisos y
+      # los flujos completos repetidos (venta con correccion, cotizacion con sus
+      # dos entregas, compra con su pago al proveedor, alta de usuarios). El
+      # ultimo bloque escribe, y por eso se corre aqui: esta base es efimera y no
+      # deja datos de prueba en la de produccion.
+      - name: Pruebas de flujo de la API de administración
+        working-directory: api-administracion
+        env:
+          ORACLE_USER: app_admin
+          ORACLE_PASSWORD: ${{ env.CLAVE_APP_ADMIN }}
+          ORACLE_SCHEMA: PRODUCCION
+        run: npm run flujos
+
+      # El panel vive en OTRO repositorio (publico, no hace falta token) y su
+      # verificacion en navegador necesita la API viva: es la unica suite del
+      # proyecto que no corria en ninguna parte, porque en Windows no hay con que
+      # levantar Oracle. Va al final, DESPUES de humo y flujos, porque da por
+      # sentada una base usada: pide el menu movil de ordenar (que solo aparece
+      # con mas de 3 filas) y un reporte con ventas en los ultimos 30 dias.
+      - name: Traer el panel de administración (macalderonr07/frontend-RDA2)
+        uses: actions/checkout@v5
+        with:
+          repository: macalderonr07/frontend-RDA2
+          # Normalmente el main del panel, que es lo publicado. Una corrida a
+          # mano (workflow_dispatch) puede apuntar a una rama suya para probar
+          # un arreglo del panel antes de mergearlo.
+          ref: ${{ inputs.panel_ref || 'main' }}
+          path: panel
+
+      - name: Dependencias y Chromium del panel
+        working-directory: panel
+        run: |
+          npm ci --no-fund --no-audit
+          npx playwright install --with-deps chromium
+
+      # axe-core (WCAG 2.2 AA) en cada pantalla en claro, oscuro y 375 px;
+      # teclado y foco; errores accesibles; y los flujos del CRUD generico, el
+      # alta de producto y el cambio de precio. ADMIN_CORREO y ADMIN_CLAVE ya
+      # estan en el entorno del job.
+      - name: Panel en Chromium contra las dos APIs
+        working-directory: panel
+        run: npm run verificar
 
       - name: Logs de las APIs (si algo falló)
         if: failure()

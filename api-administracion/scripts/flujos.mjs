@@ -5,8 +5,10 @@
 // avisar si algo se rompio. Esto es mas ancho y pensado para correr muchas
 // pruebas de una sentada (~1000 por defecto):
 //
-//   1. Contrato de los 25 recursos genericos: matriz de token, paginacion e
-//      ids invalidos. No escribe nada.
+//   1. Contrato de los recursos genericos (los que publica GET /meta, mas los
+//      dos que solo dan /opciones): matriz de token, paginacion, ids y
+//      busqueda. No escribe nada. Lo que de esto se puede comprobar SIN base
+//      de datos esta aparte, en npm run contrato (contrato-recursos.mjs).
 //   2. Contrato de los modulos de negocio: lo mismo sobre ventas, compras,
 //      inventario, catalogo, reportes y seguridad. No escribe nada.
 //   3. Validacion de cuerpos: POST/PUT/PATCH con datos malos. No escribe nada
@@ -30,6 +32,10 @@ import { cedulaValida } from "../src/utils/patrones.js";
 
 const BASE = process.env.API_URL ?? `http://localhost:${process.env.PORT ?? 5070}/api/v1`;
 const REPETICIONES = Number.parseInt(process.env.REPETICIONES ?? "10", 10);
+// API de la tienda: solo para SEMBRAR cotizaciones pendientes (una cotizacion
+// nace en la tienda, no en la administracion). Si no responde, el flujo de
+// cotizaciones se salta como antes.
+const TIENDA = process.env.TIENDA_URL ?? `http://localhost:${process.env.PORT_TIENDA ?? 5050}/api/v1`;
 
 let pruebas = 0;
 let fallos = 0;
@@ -91,39 +97,64 @@ if (!ok(r.status === 200 && r.data?.token, "login de ADMIN", r.json)) {
 token = r.data.token;
 
 // ============================================================ 1. Contrato de los recursos genéricos
-// Los 25 CRUD de src/recursos/registro.js comparten middleware (autenticar,
-// paginacion, validarRecurso): si uno se desalinea, se ve aqui.
-seccion("1. Contrato de los recursos genéricos (token, paginación, ids)");
-const RECURSOS = [
-    "provincias", "ciudades", "sectores", "unidades-medida", "tarifas-iva", "tipos-identificacion",
-    "metodos-pago", "canales-venta", "transportistas", "motivos-devolucion", "motivos-avance",
-    "puntos-emision", "marcas", "categorias", "atributos", "valores-atributo", "proveedores",
-    "clientes", "telefonos", "direcciones", "datos-facturacion", "empleados", "descuentos-volumen",
-    "productos", "usuarios",
-];
-for (const recurso of RECURSOS) {
-    await esperarStatus(`/${recurso}`, { conToken: null }, 401, `${recurso}: sin token`);
-    const lista = await pedir(`/${recurso}?limit=5`);
-    ok(lista.status === 200 && Array.isArray(lista.data), `${recurso}: GET devuelve una lista`, lista.json);
-    ok(lista.json?.meta?.totalItems !== undefined, `${recurso}: la lista trae meta de paginación`, lista.json?.meta);
-    await esperarStatus(`/${recurso}?page=0`, {}, 422, `${recurso}: page=0`);
-    await esperarStatus(`/${recurso}?limit=0`, {}, 422, `${recurso}: limit=0`);
-    await esperarStatus(`/${recurso}?limit=1000`, {}, 422, `${recurso}: limit por encima del máximo`);
-    await esperarStatus(`/${recurso}?page=abc`, {}, 422, `${recurso}: page no numérico`);
-    await esperarStatus(`/${recurso}/abc`, {}, 422, `${recurso}: id no numérico`);
-    await esperarStatus(`/${recurso}/0`, {}, 422, `${recurso}: id 0`);
-    await esperarStatus(`/${recurso}/-1`, {}, 422, `${recurso}: id negativo`);
-    await esperarStatus(`/${recurso}/999999999`, {}, [404, 422], `${recurso}: id inexistente`);
-    // una busqueda sin resultados es una lista vacia, no un error
-    const sinNada = await pedir(`/${recurso}?q=zzz-no-existe-${unico}`);
-    ok(sinNada.status === 200 && sinNada.data?.length === 0, `${recurso}: búsqueda sin resultados devuelve lista vacía`, sinNada.json);
+// Los CRUD de src/recursos/registro.js comparten middleware (autenticar,
+// paginacion, validarRecurso): si uno se desalinea, se ve aqui. La lista y la
+// FORMA de cada recurso salen de GET /meta —lo mismo que ve el panel—, asi un
+// recurso nuevo entra solo a estas pruebas y nadie tiene que acordarse de si su
+// clave es un entero o un codigo de texto. Lo que se puede comprobar sin base
+// esta aparte, en npm run contrato.
+seccion("1. Contrato de los recursos genéricos (token, paginación, ids, búsqueda)");
+const metaR = await pedir("/meta");
+ok(metaR.status === 200 && Array.isArray(metaR.data?.recursos), "GET /meta publica el registro de recursos", metaR.json);
+const RECURSOS = metaR.data?.recursos ?? [];
+ok(RECURSOS.length >= 20, `/meta publica los recursos con CRUD (dio ${RECURSOS.length})`);
+// Estos no hacen CRUD generico: solo alimentan listas de seleccion con
+// /opciones (su alta y edicion viven en su modulo de negocio), y por eso /meta
+// no los publica.
+const SOLO_OPCIONES = ["productos", "usuarios"];
+ok(!RECURSOS.some((x) => SOLO_OPCIONES.includes(x.ruta)), "/meta no publica los recursos que solo dan opciones");
+
+for (const { ruta, idNumerico, buscable } of RECURSOS) {
+    await esperarStatus(`/${ruta}`, { conToken: null }, 401, `${ruta}: sin token`);
+    const lista = await pedir(`/${ruta}?limit=5`);
+    ok(lista.status === 200 && Array.isArray(lista.data), `${ruta}: GET devuelve una lista`, lista.json);
+    ok(lista.json?.meta?.totalItems !== undefined, `${ruta}: la lista trae meta de paginación`, lista.json?.meta);
+    await esperarStatus(`/${ruta}/opciones`, {}, 200, `${ruta}: /opciones responde`);
+    await esperarStatus(`/${ruta}?page=0`, {}, 422, `${ruta}: page=0`);
+    await esperarStatus(`/${ruta}?limit=0`, {}, 422, `${ruta}: limit=0`);
+    await esperarStatus(`/${ruta}?limit=1000`, {}, 422, `${ruta}: limit por encima del máximo`);
+    await esperarStatus(`/${ruta}?page=abc`, {}, 422, `${ruta}: page no numérico`);
+    // Con PK numerica un id asi no tiene forma de id: 422, y jamas el 500 que
+    // daba antes (llegaba a Oracle como NaN). Con PK de texto ('05', 'WEB',
+    // 'cm') son codigos con forma valida: puede ser 404 si no existe, o incluso
+    // 200 si existe —"0" es el codigo del IVA 0%—. Lo que nunca se acepta es un
+    // 500. npm run contrato prueba la misma matriz sin base de datos.
+    const idMalo = idNumerico ? 422 : [200, 404, 422];
+    await esperarStatus(`/${ruta}/abc`, {}, idMalo, `${ruta}: id no numérico`);
+    await esperarStatus(`/${ruta}/0`, {}, idMalo, `${ruta}: id 0`);
+    await esperarStatus(`/${ruta}/-1`, {}, idMalo, `${ruta}: id negativo`);
+    await esperarStatus(`/${ruta}/999999999`, {}, [404, 422], `${ruta}: id inexistente`);
+    // una busqueda sin resultados es una lista vacia, no un error; y en un
+    // recurso sin campos de busqueda tampoco puede coincidir nada (antes
+    // devolvia la lista completa, o sea el filtro mentia)
+    const sinNada = await pedir(`/${ruta}?q=zzz-no-existe-${unico}`);
+    ok(sinNada.status === 200 && sinNada.data?.length === 0,
+        `${ruta}: búsqueda sin resultados devuelve lista vacía${buscable ? "" : " (no es buscable)"}`, sinNada.json);
     // texto raro en el filtro: la API puede rechazarlo, pero nunca romperse
-    await esperarStatus(`/${recurso}?q=${encodeURIComponent("<script>'\"%_")}`, {}, [200, 422], `${recurso}: filtro con caracteres raros`);
+    await esperarStatus(`/${ruta}?q=${encodeURIComponent("<script>'\"%_")}`, {}, [200, 422], `${ruta}: filtro con caracteres raros`);
     // el orden es lista blanca: una clave desconocida cae al orden por defecto
-    await esperarStatus(`/${recurso}?orden=noExisteEsteCampo&limit=5`, {}, [200, 422], `${recurso}: orden por clave desconocida`);
-    await esperarStatus(`/${recurso}`, { metodo: "POST", cuerpo: {}, conToken: null }, 401, `${recurso}: POST sin token`);
-    await esperarStatus(`/${recurso}/999999999`, { metodo: "PATCH", cuerpo: { nombre: `Flujos ${unico}` } }, [403, 404, 422], `${recurso}: PATCH a un id inexistente`);
-    await esperarStatus(`/${recurso}/999999999`, { metodo: "DELETE" }, [403, 404, 409, 422], `${recurso}: DELETE a un id inexistente`);
+    await esperarStatus(`/${ruta}?orden=noExisteEsteCampo&limit=5`, {}, [200, 422], `${ruta}: orden por clave desconocida`);
+    await esperarStatus(`/${ruta}`, { metodo: "POST", cuerpo: {}, conToken: null }, 401, `${ruta}: POST sin token`);
+    await esperarStatus(`/${ruta}/999999999`, { metodo: "PATCH", cuerpo: { nombre: `Flujos ${unico}` } }, [403, 404, 422], `${ruta}: PATCH a un id inexistente`);
+    await esperarStatus(`/${ruta}/999999999`, { metodo: "DELETE" }, [403, 404, 409, 422], `${ruta}: DELETE a un id inexistente`);
+}
+// Los que solo alimentan listas de seleccion: /opciones y nada mas.
+for (const ruta of SOLO_OPCIONES) {
+    await esperarStatus(`/${ruta}/opciones`, { conToken: null }, 401, `${ruta}: /opciones sin token`);
+    const op = await pedir(`/${ruta}/opciones`);
+    ok(op.status === 200 && Array.isArray(op.data), `${ruta}: /opciones devuelve una lista`, op.json);
+    await esperarStatus(`/${ruta}`, {}, 404, `${ruta}: no publica listado (su CRUD vive en su módulo)`);
+    await esperarStatus(`/${ruta}/1`, {}, 404, `${ruta}: no publica /:id`);
 }
 
 // ============================================================ 2. Contrato de los módulos de negocio
@@ -446,13 +477,72 @@ async function flujoUsuarios(vuelta) {
 }
 
 /** Cotización de la tienda: se edita, y al confirmar se elige la entrega. */
+/**
+ * Crea una cotizacion PENDIENTE pasando por la tienda igual que un cliente:
+ * carrito -> items -> cliente (con apellidos, que es el campo nuevo) -> pedido.
+ * Devuelve el id de la cotizacion, o null si la tienda no esta disponible o no
+ * hay ninguna presentacion con stock suficiente.
+ */
+async function pedirTienda(ruta, { metodo = "GET", cuerpo } = {}) {
+    try {
+        const r = await fetch(`${TIENDA}${ruta}`, {
+            method: metodo,
+            headers: cuerpo ? { "Content-Type": "application/json" } : {},
+            body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+        });
+        const json = await r.json().catch(() => null);
+        return { status: r.status, json, data: json?.data };
+    } catch {
+        return { status: 0, json: null, data: null };
+    }
+}
+
+async function sembrarCotizacion(vuelta) {
+    const catalogo = await pedirTienda("/productos?limit=50");
+    if (catalogo.status !== 200) return null;
+    const pres = (catalogo.data ?? [])
+        .filter((p) => !p.porPieza && !p.cortesEstandar)
+        .flatMap((p) => p.presentaciones ?? [])
+        .find((x) => x.disponible >= Math.max(1, x.cantidadMinima));
+    if (!pres) return null;
+    const carrito = await pedirTienda("/carritos", { metodo: "POST" });
+    const t = carrito.data?.token;
+    if (!t) return null;
+    await pedirTienda(`/carritos/${t}/items`, {
+        metodo: "POST",
+        cuerpo: { idPresentacion: pres.idPresentacion, cantidad: Math.max(1, pres.cantidadMinima) },
+    });
+    await pedirTienda(`/carritos/${t}/cliente`, {
+        metodo: "POST",
+        cuerpo: {
+            nombres: `Cotiza Flujos`,
+            apellidos: `${soloLetras(unico)}${vuelta}`,
+            correo: `flujos.cot.${unico.toLowerCase()}.${vuelta}@taller.ec`,
+            telefono: "0999999999",
+        },
+    });
+    const enviada = await pedirTienda(`/carritos/${t}/pedido`, {
+        metodo: "POST",
+        cuerpo: { observacion: `Sembrada por flujos ${unico} vuelta ${vuelta}` },
+    });
+    return enviada.data?.idCotizacion ?? null;
+}
+
 async function flujoCotizacion(vuelta, aDomicilio) {
     const etiqueta = `cotización ${vuelta}${aDomicilio ? " a domicilio" : " en el local"}`;
-    const pendientes = (await pedir("/ventas/cotizaciones?estado=PENDIENTE&limit=50")).data ?? [];
+    let pendientes = (await pedir("/ventas/cotizaciones?estado=PENDIENTE&limit=50")).data ?? [];
     if (pendientes.length === 0) {
-        // no es un fallo: sin cotizaciones de la tienda este flujo no aplica
-        console.log(`  · ${etiqueta}: no hay cotizaciones pendientes, se salta`);
-        return;
+        // Sin cotizaciones pendientes este flujo se saltaba siempre, y con el
+        // la eleccion de entrega (domicilio o retiro) quedaba sin probar. Se
+        // siembra una desde la tienda, que es de donde nacen de verdad.
+        const sembrada = await sembrarCotizacion(vuelta);
+        if (!sembrada) {
+            console.log(`  · ${etiqueta}: no hay cotizaciones pendientes y la tienda (${TIENDA}) no pudo sembrar una, se salta`);
+            return;
+        }
+        pendientes = (await pedir("/ventas/cotizaciones?estado=PENDIENTE&limit=50")).data ?? [];
+        ok(pendientes.length > 0, `${etiqueta}: la cotizacion sembrada en la tienda aparece como pendiente`, { sembrada });
+        if (pendientes.length === 0) return;
     }
     const cot = pendientes[vuelta % pendientes.length];
     let p = await pedir(`/ventas/cotizaciones/${cot.id}`);
