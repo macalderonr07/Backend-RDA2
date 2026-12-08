@@ -39,6 +39,15 @@
 /*    contra una ANULADA. Ahora exige EMITIDA. Se reemplaza       */
 /*    completa porque solo cambia su guarda inicial.              */
 /*                                                               */
+/*    OJO para la proxima: la version VIGENTE de esa funcion es   */
+/*    la de la migracion 19 (codigo de lote automatico), NO la    */
+/*    del archivo de logica base, que es anterior y todavia no    */
+/*    genera el codigo. Reemplazarla desde el archivo base        */
+/*    revierte la 19 sin que nada se queje: los lotes entran sin  */
+/*    codigo. Lo detecto npm run humo en la primera corrida de    */
+/*    esta migracion ("2 recepciones parciales = 2 lotes con      */
+/*    codigo generado" devolvia una lista vacia).                 */
+/*                                                               */
 /* Nada de esto cambia el esquema: son tres programas. Las dos    */
 /* suites ya emitian antes de recibir, asi que la guarda nueva    */
 /* no les afecta.                                                 */
@@ -187,6 +196,7 @@ RETURN NUMBER IS
     v_movimiento NUMBER;
     v_lote       NUMBER;
     v_estado     orden_compra.oc_estado%TYPE;
+    v_n          NUMBER;
     d            v_orden_compra_detalle%ROWTYPE;
 BEGIN
     fn_exigir_permiso(p_usuario, 'INV_RECEPCIONAR');
@@ -207,6 +217,12 @@ BEGIN
     VALUES ('COM', p_fechahora, p_usuario, p_orden, p_comprobante_compra)
     RETURNING id_movimiento INTO v_movimiento;
 
+    -- lotes ya recibidos de esta OC: el codigo automatico sigue desde ahi
+    SELECT COUNT(DISTINCT dm.id_lote) INTO v_n
+    FROM detalle_movimiento dm
+    JOIN detalle_orden_compra doc ON doc.id_detalle_orden_compra = dm.id_detalle_orden_compra
+    WHERE doc.id_orden_compra = p_orden;
+
     FOR r IN (SELECT j.*
               FROM JSON_TABLE(p_lineas, '$[*]' COLUMNS (
                        id_detalle_orden_compra NUMBER        PATH '$.id_detalle_orden_compra',
@@ -225,8 +241,10 @@ BEGIN
                      || d.cantidad_pendiente || ' pendientes');
         END IF;
 
+        v_n := v_n + 1;
         INSERT INTO lote (id_variante, lot_costo_unitario, lot_fecha_vencimiento, lot_codigo_proveedor)
-        VALUES (d.id_variante, NVL(r.costo_unitario, d.costo_pactado), TO_DATE(r.fecha_vencimiento, 'YYYY-MM-DD'), r.codigo_lote)
+        VALUES (d.id_variante, NVL(r.costo_unitario, d.costo_pactado), TO_DATE(r.fecha_vencimiento, 'YYYY-MM-DD'),
+                NVL(TRIM(r.codigo_lote), 'OC' || p_orden || '-' || v_n))
         RETURNING id_lote INTO v_lote;
 
         INSERT INTO detalle_movimiento (id_movimiento, id_lote, dmo_cantidad, id_detalle_orden_compra)
