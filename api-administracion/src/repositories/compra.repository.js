@@ -58,7 +58,35 @@ export async function detalleOrden(idOrdenCompra) {
         proveedor: oc.proveedor ? { id: oc.proveedor.idProveedor, nombre: oc.proveedor.nombreComercial ?? oc.proveedor.razonSocial } : null,
         lineas,
         total: Math.round(lineas.reduce((s, l) => s + l.cantidad_pedida * l.costo_pactado, 0) * 100) / 100,
+        // Se corrige como una cotizacion pendiente: solo mientras sea BORRADOR y
+        // no haya entrado nada a bodega. El frontend decide con esto si muestra
+        // el boton; la base lo vuelve a exigir en fn_editar_orden_compra.
+        editable: oc.estado === "BORRADOR" && lineas.every((l) => Number(l.cantidad_recibida) === 0),
     };
+}
+
+/**
+ * Un producto que no maneja costo por variante lleva el MISMO costo en todas
+ * sus lineas. Es regla de la API (la base no la conoce) y vale igual al crear
+ * la orden y al corregirla, asi que vive en un solo lugar.
+ */
+async function mismoCostoPorProducto(lineas, transaction) {
+    const variantes = await m.Variante.findAll({
+        where: { idVariante: lineas.map((l) => l.idVariante) },
+        include: [{ model: m.Producto, as: "producto" }],
+        transaction,
+    });
+    const porProducto = new Map();
+    for (const l of lineas) {
+        const v = variantes.find((x) => x.idVariante === l.idVariante);
+        if (!v || v.producto?.precioPorVariante === 1) continue;
+        const costos = porProducto.get(v.idProducto) ?? { nombre: v.producto.nombre, costos: new Set() };
+        costos.costos.add(Number(l.costoUnitario));
+        porProducto.set(v.idProducto, costos);
+    }
+    for (const { nombre, costos } of porProducto.values()) {
+        if (costos.size > 1) throw new AppError(`${nombre} tiene un solo costo para todos sus colores y tallas: usa el mismo en todas las líneas`, 422);
+    }
 }
 
 /** Orden nueva en BORRADOR con sus lineas (cantidad en unidad base, costo por unidad base). */
@@ -68,19 +96,7 @@ export function crearOrden({ idProveedor, fechaEntregaEsperada, observacion, lin
             { idProveedor, idUsuarioCrea: idUsuario, fechaEntregaEsperada: fechaEntregaEsperada ?? null, observacion: observacion ?? null },
             { transaction }
         );
-        // un producto sin costo por variante lleva el MISMO costo en todas sus lineas
-        const variantes = await m.Variante.findAll({ where: { idVariante: lineas.map((l) => l.idVariante) }, include: [{ model: m.Producto, as: "producto" }], transaction });
-        const porProducto = new Map();
-        for (const l of lineas) {
-            const v = variantes.find((x) => x.idVariante === l.idVariante);
-            if (!v || v.producto?.precioPorVariante === 1) continue;
-            const costos = porProducto.get(v.idProducto) ?? { nombre: v.producto.nombre, costos: new Set() };
-            costos.costos.add(Number(l.costoUnitario));
-            porProducto.set(v.idProducto, costos);
-        }
-        for (const { nombre, costos } of porProducto.values()) {
-            if (costos.size > 1) throw new AppError(`${nombre} tiene un solo costo para todos sus colores y tallas: usa el mismo en todas las líneas`, 422);
-        }
+        await mismoCostoPorProducto(lineas, transaction);
         for (const l of lineas) {
             await m.DetalleOrdenCompra.create(
                 { idOrdenCompra: oc.idOrdenCompra, idVariante: l.idVariante, cantidad: l.cantidad, costoUnitario: l.costoUnitario },
@@ -91,7 +107,27 @@ export function crearOrden({ idProveedor, fechaEntregaEsperada, observacion, lin
     });
 }
 
-/** EMITIDA (se envia al proveedor), ANULADA o CERRADA: la base valida la transicion. */
+/**
+ * Reemplaza las lineas de una orden en BORRADOR, como PUT /pedidos/:id/lineas
+ * hace con un pedido pendiente. Quien decide si se puede es la BASE
+ * (fn_editar_orden_compra): exige el permiso, que la orden exista y este en
+ * BORRADOR, que no haya nada recibido y que no quede sin lineas. Aqui solo se
+ * suma la regla que la base no conoce (un costo por producto).
+ */
+export function editarOrden(idOrdenCompra, { lineas }, idUsuario) {
+    return conUsuario(idUsuario, async (t) => {
+        await mismoCostoPorProducto(lineas, t);
+        return llamar(t, "fn_editar_orden_compra", {
+            p_orden: idOrdenCompra,
+            p_lineas: JSON.stringify(
+                lineas.map((l) => ({ id_variante: l.idVariante, cantidad: l.cantidad, costo_unitario: l.costoUnitario }))
+            ),
+            p_usuario: idUsuario,
+        });
+    });
+}
+
+/** EMITIDA (se envia al proveedor), ANULADA o CERRADA: la maquina de estados la valida la base (migracion 30). */
 export function cambiarEstado(idOrdenCompra, estado, idUsuario) {
     return conUsuario(idUsuario, (t) =>
         procedimiento(t, "fn_cambiar_estado_oc", { p_orden: idOrdenCompra, p_estado: estado, p_usuario: idUsuario })

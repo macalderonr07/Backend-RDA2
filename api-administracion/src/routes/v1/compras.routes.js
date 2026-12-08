@@ -2,7 +2,8 @@
 //   GET  /ordenes                     ordenes con estado de recepcion (?estado)
 //   GET  /ordenes/:id                 cabecera + lineas (pedido, recibido, pendiente)
 //   POST /ordenes                     BORRADOR {idProveedor, fechaEntregaEsperada?, observacion?, lineas[]}  (COMPRA_GESTIONAR)
-//   POST /ordenes/:id/estado          {estado EMITIDA|ANULADA|CERRADA}                                      (COMPRA_GESTIONAR)
+//   PUT  /ordenes/:id/lineas          corrige una orden en BORRADOR {lineas[]}                              (COMPRA_GESTIONAR)
+//   POST /ordenes/:id/estado          {estado EMITIDA|ANULADA|CERRADA}; BORRADOR->EMITIDA|ANULADA, EMITIDA->CERRADA|ANULADA (COMPRA_GESTIONAR)
 //   POST /ordenes/:id/recepciones     {lineas:[{idDetalleOrdenCompra, cantidad, codigoLote?, costoUnitario?}], idComprobanteCompra?} (INV_RECEPCIONAR)
 //   GET  /comprobantes                cuentas por pagar | POST /comprobantes (COMPRA_GESTIONAR)
 //   GET  /comprobantes/:id/pagos      pagos ya hechos de ese comprobante
@@ -41,6 +42,19 @@ router.post(
     numero("lineas.*.costoUnitario", "costo", { etiqueta: "Costo unitario" }),
     manejarValidacion,
     c.crearOrden
+);
+// Como PUT /ventas/pedidos/:id/lineas con un pedido pendiente: se reemplazan
+// las lineas completas. Solo en BORRADOR y sin nada recibido (lo exige la base).
+router.put(
+    "/ordenes/:id/lineas",
+    gestionar,
+    idParam(),
+    lista("lineas", { min: 1, max: 100, etiqueta: "Líneas" }),
+    body("lineas.*.idVariante").isInt({ min: 1 }).withMessage("Elige el producto de cada línea").toInt(),
+    numero("lineas.*.cantidad", "cantidad", { etiqueta: "Cantidad", minimo: 0 }),
+    numero("lineas.*.costoUnitario", "costo", { etiqueta: "Costo unitario" }),
+    manejarValidacion,
+    c.editarOrden
 );
 router.post(
     "/ordenes/:id/estado",

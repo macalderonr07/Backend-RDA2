@@ -34,6 +34,21 @@ export const crearOrden = accion(async (req, res) => {
     res.status(201).location(`/api/v1/compras/ordenes/${id}`).json(RespuestaFactory.exito(await repo.detalleOrden(id)));
 });
 
+/**
+ * Corrige las lineas de una orden en BORRADOR. El estado lo exige la base; aqui
+ * solo se rechazan los productos repetidos antes de ir a la base, con el mismo
+ * mensaje que al crearla.
+ */
+export const editarOrden = accion(async (req, res) => {
+    const d = datos(req);
+    const variantes = d.lineas.map((l) => l.idVariante);
+    if (new Set(variantes).size !== variantes.length) throw new AppError("Hay productos repetidos en la orden: suma las cantidades en una línea", 422);
+    await repo.editarOrden(req.params.id, d, req.usuario.idUsuario);
+    const oc = await repo.detalleOrden(req.params.id);
+    if (!oc) throw noExiste(req.params.id);
+    res.status(200).json(RespuestaFactory.exito(oc));
+});
+
 export const cambiarEstado = accion(async (req, res) => {
     await repo.cambiarEstado(req.params.id, datos(req).estado, req.usuario.idUsuario);
     const oc = await repo.detalleOrden(req.params.id);
