@@ -157,6 +157,29 @@ for (const ruta of SOLO_OPCIONES) {
     await esperarStatus(`/${ruta}/1`, {}, 404, `${ruta}: no publica /:id`);
 }
 
+// ============================================================ 1b. Un controlador por tabla
+// El trabajo pide un controlador por cada tabla del esquema. Estan en
+// src/controllers/tablas/ y se montan en /api/v1/tablas; el indice del propio
+// endpoint dice cuales hay, asi que esta prueba recorre LO QUE LA API DECLARA y
+// no una lista escrita aparte que se desactualizaria.
+seccion("1b. Un controlador por tabla (/api/v1/tablas, solo lectura)");
+await esperarStatus("/tablas", { conToken: null }, 401, "/tablas: sin token");
+const indiceTablas = await pedir("/tablas");
+ok(indiceTablas.status === 200 && Array.isArray(indiceTablas.data), "GET /tablas publica el índice de tablas", indiceTablas.json);
+const TABLAS = indiceTablas.data ?? [];
+ok(TABLAS.length >= 60, `el índice cubre las tablas del esquema (declara ${TABLAS.length})`);
+for (const { tabla, detalle } of TABLAS) {
+    const r = await pedir(`/tablas/${tabla}?limit=3`);
+    ok(r.status === 200 && Array.isArray(r.data), `${tabla}: el listado responde`, r.json);
+    ok(r.json?.meta?.totalItems !== undefined, `${tabla}: el listado trae meta de paginación`, r.json?.meta);
+    await esperarStatus(`/tablas/${tabla}?page=0`, {}, 422, `${tabla}: page=0`);
+    // de SOLO LECTURA: escribir por aca saltearia las funciones de la base
+    await esperarStatus(`/tablas/${tabla}`, { metodo: "POST", cuerpo: {} }, 404, `${tabla}: POST no existe`);
+    await esperarStatus(`/tablas/${tabla}/1`, { metodo: "DELETE" }, 404, `${tabla}: DELETE no existe`);
+    if (detalle) await esperarStatus(`/tablas/${tabla}/abc`, {}, [404, 422], `${tabla}: id mal formado`);
+    else await esperarStatus(`/tablas/${tabla}/1`, {}, 404, `${tabla}: clave compuesta, no publica /:id`);
+}
+
 // ============================================================ 2. Contrato de los módulos de negocio
 seccion("2. Contrato de los módulos de negocio");
 // [ruta de lista, ruta con :id (o null), si acepta paginacion]

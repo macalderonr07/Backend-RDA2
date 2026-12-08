@@ -14,6 +14,7 @@ import inventarioRouter from "./routes/v1/inventario.routes.js";
 import productosRouter from "./routes/v1/productos.routes.js";
 import { montarRecursos } from "./routes/v1/recursos.routes.js";
 import reportesRouter from "./routes/v1/reportes.routes.js";
+import tablasRouter from "./routes/v1/tablas.routes.js";
 import usuariosRouter from "./routes/v1/usuarios.routes.js";
 import ventasRouter from "./routes/v1/ventas.routes.js";
 
@@ -45,6 +46,8 @@ app.use("/api/v1/compras", comprasRouter);
 app.use("/api/v1/ventas", ventasRouter);
 app.use("/api/v1/seguridad", usuariosRouter);
 app.use("/api/v1/reportes", reportesRouter);
+// Un controlador por tabla (solo lectura): ver src/routes/v1/tablas.routes.js
+app.use("/api/v1/tablas", tablasRouter);
 montarRecursos(app);
 
 app.use(notFoundHandler);
