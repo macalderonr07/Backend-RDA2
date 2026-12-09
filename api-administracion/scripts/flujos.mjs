@@ -410,10 +410,49 @@ async function flujoCompraYPago(vuelta) {
     ok(p.status === 201 && p.data?.estado === "BORRADOR", `${etiqueta}: OC en borrador`, p.json);
     const oc = p.data;
     if (!oc?.idOrdenCompra) return;
-    p = await pedir(`/compras/ordenes/${oc.idOrdenCompra}/estado`, { metodo: "POST", cuerpo: { estado: "EMITIDA" } });
+    const url = `/compras/ordenes/${oc.idOrdenCompra}`;
+
+    // --- Corregir la orden mientras es BORRADOR, como una cotización pendiente
+    //     o un pedido sin cobrar. Quien lo exige es la base: migración 30.
+    ok(oc.editable === true, `${etiqueta}: un borrador nace editable`, oc);
+    p = await pedir(`${url}/recepciones`, { metodo: "POST", cuerpo: { lineas: [{ idDetalleOrdenCompra: oc.lineas[0].id_detalle_orden_compra, cantidad: 1 }] } });
+    ok(p.status === 409, `${etiqueta}: no se recibe mercadería de un borrador -> 409`, p.json);
+    p = await pedir(`${url}/lineas`, { metodo: "PUT", cuerpo: { lineas: [] } });
+    ok(p.status === 422, `${etiqueta}: corregir sin líneas -> 422`, p.json);
+    p = await pedir(`${url}/lineas`, { metodo: "PUT", cuerpo: { lineas: [{ idVariante, cantidad: 2, costoUnitario: 0.5 }, { idVariante, cantidad: 3, costoUnitario: 0.5 }] } });
+    ok(p.status === 422, `${etiqueta}: dos líneas de la misma variante -> 422`, p.json);
+    p = await pedir(`${url}/lineas`, { metodo: "PUT", cuerpo: { lineas: [{ idVariante: 999999999, cantidad: 1, costoUnitario: 1 }] } });
+    ok(p.status === 409, `${etiqueta}: corregir con una variante que no existe -> 409`, p.json);
+    p = await pedir(`${url}/lineas`, { metodo: "PUT", cuerpo: { lineas: [{ idVariante, cantidad: 12, costoUnitario: 0.6 }] } });
+    ok(p.status === 200 && Number(p.data?.lineas?.[0]?.cantidad_pedida) === 12 && Number(p.data?.lineas?.[0]?.costo_pactado) === 0.6,
+        `${etiqueta}: borrador corregido (10 -> 12 unidades, 0.5 -> 0.6 de costo)`, p.json);
+    // corregir reemplaza las líneas: la de antes ya no existe
+    const linea = p.data?.lineas?.[0]?.id_detalle_orden_compra;
+    ok(Boolean(linea) && linea !== oc.lineas[0].id_detalle_orden_compra, `${etiqueta}: la línea corregida es otra`, { antes: oc.lineas[0].id_detalle_orden_compra, ahora: linea });
+
+    p = await pedir(`${url}/estado`, { metodo: "POST", cuerpo: { estado: "EMITIDA" } });
     ok(p.status === 200 && p.data?.estado === "EMITIDA", `${etiqueta}: OC emitida`, p.json);
-    p = await pedir(`/compras/ordenes/${oc.idOrdenCompra}/recepciones`, { metodo: "POST", cuerpo: { lineas: [{ idDetalleOrdenCompra: oc.lineas[0].id_detalle_orden_compra, cantidad: 10 }] } });
+
+    // --- Ya emitida: el proveedor la vio, así que no se corrige más
+    p = await pedir(url);
+    ok(p.data?.editable === false, `${etiqueta}: una orden emitida ya no es editable`, p.json);
+    p = await pedir(`${url}/lineas`, { metodo: "PUT", cuerpo: { lineas: [{ idVariante, cantidad: 1, costoUnitario: 0.5 }] } });
+    ok(p.status === 409, `${etiqueta}: corregir una orden emitida -> 409`, p.json);
+    p = await pedir(`${url}/estado`, { metodo: "POST", cuerpo: { estado: "EMITIDA" } });
+    ok(p.status === 409, `${etiqueta}: emitir dos veces -> 409`, p.json);
+    p = await pedir(`${url}/estado`, { metodo: "POST", cuerpo: { estado: "BORRADOR" } });
+    ok(p.status === 422, `${etiqueta}: volver a borrador no es un estado que se pueda pedir -> 422`, p.json);
+
+    p = await pedir(`${url}/recepciones`, { metodo: "POST", cuerpo: { lineas: [{ idDetalleOrdenCompra: linea, cantidad: 12 }] } });
     ok(p.status === 201 && p.data?.orden?.lineas?.[0]?.cantidad_pendiente === 0, `${etiqueta}: recepción completa`, p.json);
+
+    // --- Con mercadería dentro ya no se anula: se cierra. Y cerrada es final.
+    p = await pedir(`${url}/estado`, { metodo: "POST", cuerpo: { estado: "ANULADA" } });
+    ok(p.status === 409, `${etiqueta}: anular una orden con mercadería recibida -> 409`, p.json);
+    p = await pedir(`${url}/estado`, { metodo: "POST", cuerpo: { estado: "CERRADA" } });
+    ok(p.status === 200 && p.data?.estado === "CERRADA", `${etiqueta}: orden recibida -> CERRADA`, p.json);
+    p = await pedir(`${url}/estado`, { metodo: "POST", cuerpo: { estado: "ANULADA" } });
+    ok(p.status === 409, `${etiqueta}: una orden cerrada es final -> 409`, p.json);
 
     // comprobante del proveedor (recibo: el número lo genera el servidor)
     const hoy = new Date().toISOString().slice(0, 10);
