@@ -85,7 +85,11 @@ seccion("Tope de peticiones por minuto (middlewares/ritmo.js)");
         return { status, cabeceras, paso };
     };
 
-    ok(correr("1.1.1.1").paso && correr("1.1.1.1").paso && correr("1.1.1.1").paso, "las primeras peticiones del tope pasan");
+    // Cada llamada consume un lugar del tope, asi que se guardan y DESPUES se
+    // comprueban: encadenarlas con && apoyandose en el efecto secundario
+    // funciona pero no se entiende al leerlo (y CodeQL lo marca, con razon).
+    const primeras = [correr("1.1.1.1"), correr("1.1.1.1"), correr("1.1.1.1")];
+    ok(primeras.every((r) => r.paso), "las tres peticiones que caben en el tope pasan", primeras.map((r) => r.status).join(","));
     const cortada = correr("1.1.1.1");
     ok(!cortada.paso && cortada.status === 429, "al llegar al tope responde 429 y no sigue", cortada);
     ok(Number(cortada.cabeceras["Retry-After"]) > 0, "el 429 dice en Retry-After cuántos segundos esperar", cortada.cabeceras);

@@ -171,6 +171,24 @@ otra.
 cuando se arme una imagen de Caddy con su módulo. Ahí protegería todas las
 rutas y no solo las de tablas.
 
+**Y queda una decisión que no es técnica.** CodeQL **sigue marcando la alerta**
+después del arreglo, porque su regla busca librerías conocidas
+(`express-rate-limit` y parecidas) y no reconoce un middleware propio. La
+protección existe —`router.use(limitarRitmo())`, con su prueba— pero la
+herramienta no la ve. Hay dos salidas y conviene elegir a conciencia:
+
+1. **Descartar la alerta** como falso positivo, con el comentario que explique
+   dónde está el límite. Honesto, y deja el pipeline verde.
+2. **Usar `express-rate-limit`**, que CodeQL sí reconoce. Es una dependencia sin
+   dependencias propias, probada, con las cabeceras `RateLimit-*` bien hechas y
+   con adaptador de Redis para cuando haya varios procesos. A cambio, una
+   dependencia más en un proyecto que evitó incluso `bcrypt` (las claves usan
+   `node:crypto`).
+
+No se tomó por cuenta propia: un check rojo para siempre enseña a ignorar los
+checks, pero descartar una alerta de seguridad es una decisión de quien
+mantiene el repositorio, no de quien pasa a arreglar algo.
+
 ## A06 · Componentes vulnerables
 
 Dependencias mínimas y sin sorpresas: la API de administración usa `cors`,
