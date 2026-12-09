@@ -6,7 +6,7 @@
 // Reglas que hace cumplir la propia base (disparadores), no este archivo:
 //   - un carrito ya convertido en pedido no se modifica (ORA-20001)
 //   - car_actualizado se mueve solo con cada cambio de lineas
-import oracledb from "oracledb";
+import { randomUUID } from "node:crypto";
 import { db } from "../config/db.js";
 import { colorDe, tallaDe } from "../utils/caracteristicas.js";
 import { descuentosVolumen } from "./producto.model.js";
@@ -135,13 +135,25 @@ export async function buscarCarrito(token) {
 }
 
 export async function crearCarrito() {
-    // El token (UUID) lo genera la base por DEFAULT; se recupera con RETURNING
-    const { outBinds } = await db.transaccion((conexion) =>
-        conexion.execute(`INSERT INTO carrito (id_cliente) VALUES (NULL) RETURNING car_token INTO :token`, {
-            token: { dir: oracledb.BIND_OUT, type: oracledb.STRING, maxSize: 36 },
-        })
+    // El token del carrito es una URL-CAPACIDAD: quien lo tiene puede leer el
+    // carrito, los datos con que el cliente se identifico (nombre, correo,
+    // telefono) y el pedido que salga de ahi, y tambien modificarlo. Asi que
+    // tiene que ser IMPREDECIBLE, no solo unico.
+    //
+    // Por eso no se usa el DEFAULT de la columna, que es SYS_GUID(): Oracle
+    // solo promete que es unico. Es host + proceso + contador, de modo que dos
+    // llamadas seguidas se parecen y, con un token a la vista, se pueden
+    // tantear los vecinos. randomUUID() son 122 bits de un generador
+    // criptografico; el formato (UUID v4) es el mismo que ya valida la ruta y
+    // cabe igual en VARCHAR2(36).
+    //
+    // El DEFAULT de la tabla se deja: cubre a quien inserte directo en la base
+    // sin pasar por la API (ahi ya no hay token que proteger a nadie de nadie).
+    const token = randomUUID();
+    await db.transaccion((conexion) =>
+        conexion.execute(`INSERT INTO carrito (id_cliente, car_token) VALUES (NULL, :token)`, { token })
     );
-    return buscarCarrito(outBinds.token[0]);
+    return buscarCarrito(token);
 }
 
 /** Agrega una linea o suma a la existente. null si el carrito no existe. */

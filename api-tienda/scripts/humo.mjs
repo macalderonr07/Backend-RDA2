@@ -76,6 +76,32 @@ ok(r.status === 422, "GET /productos?limit=0 -> 422");
 // ---- Carrito: CRUD completo ----
 r = await pedir("/carritos", { metodo: "POST" });
 ok(r.status === 201 && r.json.data.token, "POST /carritos crea un carrito con token");
+// El token del carrito es una URL-capacidad: con el se lee el carrito, los
+// datos del cliente y su pedido. Estas dos comprobaciones fallan si el token
+// vuelve a salir del DEFAULT de la columna (SYS_GUID), que es unico pero
+// predecible.
+ok(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(r.json.data.token ?? ""),
+    "el token del carrito es un UUID v4 (sale de un generador criptográfico)", r.json.data.token);
+{
+    const otro = await pedir("/carritos", { metodo: "POST" });
+    const a = r.json.data.token ?? "";
+    const b = otro.json?.data?.token ?? "";
+    let comun = 0;
+    while (comun < a.length && a[comun] === b[comun]) comun += 1;
+    // Dos UUID al azar comparten 5 caracteres por casualidad una vez entre un
+    // millon; dos SYS_GUID seguidos comparten casi todo (mismo host, mismo
+    // proceso, solo cambia el contador del final).
+    ok(a !== b && comun <= 4, "dos carritos seguidos no comparten prefijo (nadie puede tantear el de al lado)", `${a} / ${b}`);
+}
+
+// Cabeceras de seguridad: tambien en la tienda, y tambien en un 404
+for (const [ruta, etiqueta] of [["/productos?limit=1", "una ruta de la tienda"], ["/no-existe", "un 404"]]) {
+    const respuesta = await fetch(`${BASE}${ruta}`);
+    ok(respuesta.headers.get("x-content-type-options") === "nosniff", `${etiqueta}: X-Content-Type-Options nosniff`);
+    ok(respuesta.headers.get("referrer-policy") === "no-referrer", `${etiqueta}: Referrer-Policy no-referrer`);
+    ok(respuesta.headers.get("x-powered-by") === null, `${etiqueta}: no anuncia Express (x-powered-by)`);
+}
+
 const token = r.json.data.token;
 const cantidad = Math.max(1, conStock.cantidadMinima);
 
