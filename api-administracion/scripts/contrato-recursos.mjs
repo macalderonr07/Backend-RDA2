@@ -71,7 +71,10 @@ const BASE = `http://127.0.0.1:${servidor.address().port}/api/v1`;
 
 async function esperar(ruta, esperados, nombre) {
     const lista = Array.isArray(esperados) ? esperados : [esperados];
-    const r = await fetch(`${BASE}${ruta}`);
+    // Con timeout: son cientos de peticiones seguidas y una que se cuelgue
+    // dejaria el script esperando para siempre. En el CI eso se vio como el job
+    // de calidad cancelado por su timeout-minutes, sin ninguna pista de por que.
+    const r = await fetch(`${BASE}${ruta}`, { signal: AbortSignal.timeout(10_000) });
     const json = await r.json().catch(() => null);
     return ok(lista.includes(r.status), `${nombre} -> ${lista.join(" o ")} (dio ${r.status})`, json?.message ?? json);
 }

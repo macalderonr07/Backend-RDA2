@@ -57,6 +57,103 @@ const yo = r.data?.usuario;
 r = await pedir("/meta");
 ok(r.status === 200 && r.data.recursos.length >= 15 && r.data.patrones.correo, "GET /meta publica recursos y patrones");
 
+
+
+// ------------------------------------------------------------ Tope de ritmo
+seccion("Tope de peticiones por minuto (middlewares/ritmo.js)");
+{
+    // Se ejercita el middleware DIRECTO, con peticiones de juguete, en vez de
+    // disparar mil peticiones de verdad contra la API: la logica es la misma y
+    // la prueba tarda milisegundos. Lo que se comprueba es el comportamiento,
+    // no el numero: que corte al llegar al tope, que diga cuanto esperar, y
+    // que una IP no arrastre a otra.
+    const { limitarRitmo } = await import("../src/middlewares/ritmo.js");
+    const limitar = limitarRitmo(3);
+    const correr = (ip) => {
+        let status = 200;
+        const cabeceras = {};
+        let paso = false;
+        const res = {
+            set: (k, v) => (cabeceras[k] = v),
+            status(c) {
+                status = c;
+                return res;
+            },
+            json: (cuerpo) => ({ cuerpo }),
+        };
+        limitar({ ip }, res, () => (paso = true));
+        return { status, cabeceras, paso };
+    };
+
+    // Cada llamada consume un lugar del tope, asi que se guardan y DESPUES se
+    // comprueban: encadenarlas con && apoyandose en el efecto secundario
+    // funciona pero no se entiende al leerlo (y CodeQL lo marca, con razon).
+    const primeras = [correr("1.1.1.1"), correr("1.1.1.1"), correr("1.1.1.1")];
+    ok(primeras.every((r) => r.paso), "las tres peticiones que caben en el tope pasan", primeras.map((r) => r.status).join(","));
+    const cortada = correr("1.1.1.1");
+    ok(!cortada.paso && cortada.status === 429, "al llegar al tope responde 429 y no sigue", cortada);
+    ok(Number(cortada.cabeceras["Retry-After"]) > 0, "el 429 dice en Retry-After cuántos segundos esperar", cortada.cabeceras);
+    ok(correr("2.2.2.2").paso, "el tope es por IP: otra conexión no queda castigada por la primera");
+}
+
+// ------------------------------------------------------------ Cabeceras y fuerza bruta
+seccion("Cabeceras de seguridad y freno de fuerza bruta");
+{
+    // Las cabeceras van en TODA respuesta, incluido un 404: si solo estuvieran
+    // en las rutas que existen, la que se escapa es la que importa.
+    for (const [ruta, etiqueta] of [["/salud", "una ruta publica"], ["/no-existe", "un 404"]]) {
+        const respuesta = await fetch(`${BASE}${ruta}`);
+        ok(respuesta.headers.get("x-content-type-options") === "nosniff", `${etiqueta}: X-Content-Type-Options nosniff`);
+        ok(respuesta.headers.get("referrer-policy") === "no-referrer", `${etiqueta}: Referrer-Policy no-referrer`);
+        ok(respuesta.headers.get("cross-origin-resource-policy") === "same-site", `${etiqueta}: Cross-Origin-Resource-Policy same-site`);
+        ok(respuesta.headers.get("x-powered-by") === null, `${etiqueta}: no anuncia Express (x-powered-by)`);
+    }
+    const conDatos = await fetch(`${BASE}/salud`);
+    ok(conDatos.headers.get("cache-control") === null, "la ruta de salud se puede cachear (no lleva datos)");
+    const privada = await fetch(`${BASE}/provincias`);
+    ok(privada.headers.get("cache-control") === "no-store", "una ruta con datos del negocio va con Cache-Control no-store");
+
+    // Freno de fuerza bruta: tras varios fallos desde la misma IP la API pasa a
+    // responder 429. Lo importante es la linea siguiente: la clave CORRECTA
+    // sigue entrando. Si frenar dejara afuera a quien sabe su clave, bastaria
+    // con fallar adrede para cerrarle la tienda a todo el personal, que sale
+    // por la misma IP publica.
+    const TOPE = 12; // el tope real son 10 fallos; se intenta un poco mas
+    let llego429 = false;
+    let intentos = 0;
+    for (let i = 0; i < TOPE && !llego429; i++) {
+        intentos += 1;
+        const fallo = await pedir("/auth/ingresar", {
+            metodo: "POST",
+            cuerpo: { correo: process.env.ADMIN_CORREO, clave: `NoEsLaClave${i}x` },
+            conToken: null,
+        });
+        if (fallo.status === 429) llego429 = true;
+        else if (fallo.status !== 401) {
+            ok(false, "ingreso fallido responde 401 o 429", fallo.json);
+            break;
+        }
+    }
+    ok(llego429, `tras ${intentos} intentos fallidos desde la misma IP la API responde 429`);
+    ok(/intentos/i.test((await pedir("/auth/ingresar", { metodo: "POST", cuerpo: { correo: process.env.ADMIN_CORREO, clave: "SigueMal1x" }, conToken: null })).json?.message ?? ""),
+        "el 429 explica que son demasiados intentos, sin decir nada de la cuenta");
+
+    const valido = await pedir("/auth/ingresar", {
+        metodo: "POST",
+        cuerpo: { correo: process.env.ADMIN_CORREO, clave: process.env.ADMIN_CLAVE },
+        conToken: null,
+    });
+    ok(valido.status === 200 && valido.data?.token, "frenada o no, la clave correcta entra (no deja a la tienda afuera)", valido.json);
+    token = valido.data?.token ?? token;
+
+    const otraVez = await pedir("/auth/ingresar", {
+        metodo: "POST",
+        cuerpo: { correo: process.env.ADMIN_CORREO, clave: "NoEsLaClave9x" },
+        conToken: null,
+    });
+    ok(otraVez.status === 401, "un ingreso correcto limpia el contador: el siguiente fallo vuelve a ser 401", otraVez.json);
+}
+
 // ------------------------------------------------------------ CRUD genérico
 seccion("CRUD genérico (provincias, proveedores)");
 r = await pedir("/provincias", { metodo: "POST", cuerpo: { nombre: "<script>" } });
