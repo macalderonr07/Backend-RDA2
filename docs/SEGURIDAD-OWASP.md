@@ -15,8 +15,9 @@ fallan si vuelven.
 | A05 | Las 121 rutas de `/tablas` no tenían tope de ritmo — lo encontró CodeQL | Corregido |
 | A07 | El cambio de clave tenía tope de intentos; el **ingreso** no tenía ninguno | Corregido |
 
-Pendiente, y no es de código: **4 actualizaciones de dependencias** esperando en
-PRs de dependabot (A06).
+Y una que no es hallazgo: `npm audit` da **cero vulnerabilidades conocidas** en
+los tres paquetes, así que los PRs de dependabot abiertos son mantenimiento, no
+riesgo (A06).
 
 ---
 
@@ -196,8 +197,17 @@ Dependencias mínimas y sin sorpresas: la API de administración usa `cors`,
 `sequelize`; la tienda, las mismas menos JWT y Sequelize, más `redis`. El hash
 de claves no trajo dependencia nueva (es `node:crypto`).
 
-**Pendiente:** 4 PRs de dependabot sin mergear. No es un hallazgo de código,
-pero es lo único abierto de esta categoría.
+**`npm audit` da cero vulnerabilidades conocidas** en los tres paquetes (panel,
+API de administración y API de la tienda), contando también las de desarrollo.
+Así que los PRs de dependabot que quedan abiertos —4 en el backend, 7 en el
+panel— son **mantenimiento, no riesgo**: bumps de versión de acciones del CI y
+de herramientas de prueba, no parches de seguridad.
+
+Vale decir por qué no se mergearon de una: cinco son saltos de **versión mayor**
+de acciones del CI (`checkout` 5→7, `setup-node` 5→7, `gitleaks-action` 2→3,
+`codeql-action` 3→4). Un salto mayor puede cambiar entradas o requisitos y
+dejar el pipeline rojo, y conviene mergearlos de a uno mirando la corrida, no
+en bloque.
 
 ## A07 · Fallos de identificación y autenticación
 
