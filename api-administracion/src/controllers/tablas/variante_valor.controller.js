@@ -1,12 +1,44 @@
 // src/controllers/tablas/variante_valor.controller.js
 // Tabla produccion.variante_valor — controlador de LECTURA.
-// Se escribe desde catalogo, al definir color y talla de una variante.//
-// Clave compuesta (idVariante + idAtributo): no hay un :id que identifique una
-// fila, asi que esta tabla solo publica el listado.
+// Se escribe desde catalogo, al definir color y talla de una variante.
 //
-// Por aca no se escribe a proposito: saltearia las funciones de negocio de la
-// base. Ver src/controllers/tablas/_fabrica.js.
-import { m } from "../../models/index.js";
-import { controladorTabla } from "./_fabrica.js";
+// De solo lectura a proposito: escribir por aca saltearia las funciones de
+// negocio de la base. No conoce Sequelize —eso es del Repository
+// (ARQUITECTURA.md 1.2)—: solo dice QUE tabla y QUE columnas publica.
+import { RespuestaFactory } from "../../factories/respuesta.factory.js";
+import * as repo from "../../repositories/tabla.repository.js";
 
-export default controladorTabla({ tabla: "variante_valor", modelo: m.VarianteValor });
+/** Nombre de la tabla en la base. */
+const TABLA = "VARIANTE_VALOR";
+
+/** Columnas que se publican, en el orden de la tabla. */
+const COLUMNAS = [
+    "idVariante",
+    "idAtributo",
+    "idValorAtributo",
+];
+
+/** Clave primaria (COMPUESTA: idVariante + idAtributo). */
+const CLAVE = "idVariante";
+
+/** GET /api/v1/tablas/variante_valor — listado paginado (?page, ?limit, ?orden, ?dir). */
+export async function listar(req, res, next) {
+    try {
+        const { filas, total } = await repo.listar({
+            tabla: TABLA,
+            columnas: COLUMNAS,
+            clave: CLAVE,
+            limit: req.paginacion.limit,
+            offset: req.paginacion.offset,
+            orden: req.paginacion.orden,
+            dir: req.paginacion.dir,
+        });
+        res.status(200).json(RespuestaFactory.exito(filas, RespuestaFactory.paginacion(req.paginacion, total)));
+    } catch (err) {
+        next(err);
+    }
+}
+
+// Sin /:id a proposito: la clave de esta tabla es compuesta
+// (idVariante + idAtributo), asi que un solo valor en la ruta no
+// identifica una fila. Se consulta por el listado.

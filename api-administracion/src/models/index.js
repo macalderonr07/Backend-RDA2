@@ -4,9 +4,13 @@
 // modelo y se escriben a mano. Solo los Repository (src/repositories) usan
 // estos modelos: ni controladores ni rutas los conocen (ARQUITECTURA.md 1.2).
 import { sequelize } from "../config/db.js";
+import { definirPendientes } from "./tablas.pendientes.js";
 import { definirTablas } from "./tablas.generado.js";
 
-export const m = definirTablas(sequelize);
+// Las cuatro de tablas.pendientes.js son de PRODUCCION igual que las demas:
+// estan aparte solo porque el archivo generado se genero antes de las
+// migraciones que las crearon (ver ese archivo).
+export const m = { ...definirTablas(sequelize), ...definirPendientes(sequelize) };
 
 // ---- Geografia y empresa
 m.Provincia.hasMany(m.Ciudad, { foreignKey: "idProvincia", as: "ciudades" });
