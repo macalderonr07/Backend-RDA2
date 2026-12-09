@@ -13,7 +13,7 @@
     "comparar-cache": "node scripts/comparar-cache.mjs",
     "medir-cache": "node scripts/medir-cache.mjs",
     "lint": "eslint .",
-    "test": "node --test pruebas/"
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"

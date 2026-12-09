@@ -13,7 +13,7 @@
     "contrato": "node scripts/contrato-recursos.mjs",
     "modelos": "node scripts/generar-modelos.mjs",
     "lint": "eslint .",
-    "test": "node --test pruebas/"
+    "test": "node --test"
   },
   "keywords": [],
   "author": "",
