@@ -11,7 +11,9 @@
     "humo": "node scripts/humo.mjs",
     "flujos": "node scripts/flujos.mjs",
     "contrato": "node scripts/contrato-recursos.mjs",
-    "modelos": "node scripts/generar-modelos.mjs"
+    "modelos": "node scripts/generar-modelos.mjs",
+    "lint": "eslint .",
+    "test": "node --test pruebas/"
   },
   "keywords": [],
   "author": "",
@@ -34,5 +36,10 @@
   "private": true,
   "overrides": {
     "uuid": "^11.1.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0"
   }
 }

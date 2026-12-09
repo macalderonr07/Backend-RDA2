@@ -499,7 +499,7 @@ seccion("Cotizaciones de la tienda: editar, confirmar, descartar");
         ok(r.status === 409, "una cotización confirmada ya no se edita -> 409", r.json);
         r = await pedir(`/ventas/pedidos?grupo=pedidos&limit=100`);
         ok(r.status === 200 && r.data.some((x) => x.id_pedido === idPedidoCot), "el pedido aparece en Pedidos (no en Ventas)", r.json);
-        r = await pedir(`/ventas/pedidos/${idPedidoCot}/estado`, { metodo: "POST", cuerpo: { estado: "CAN", observacion: "Humo: se cancela" } });
+        await pedir(`/ventas/pedidos/${idPedidoCot}/estado`, { metodo: "POST", cuerpo: { estado: "CAN", observacion: "Humo: se cancela" } });
         const { id: idDescartar } = await enviarCotizacion();
         r = await pedir(`/ventas/cotizaciones/${idDescartar}`, { metodo: "DELETE" });
         ok(r.status === 204, "una cotización pendiente se puede descartar", r.json);
