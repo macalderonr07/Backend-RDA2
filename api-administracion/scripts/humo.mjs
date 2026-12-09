@@ -57,6 +57,65 @@ const yo = r.data?.usuario;
 r = await pedir("/meta");
 ok(r.status === 200 && r.data.recursos.length >= 15 && r.data.patrones.correo, "GET /meta publica recursos y patrones");
 
+
+// ------------------------------------------------------------ Cabeceras y fuerza bruta
+seccion("Cabeceras de seguridad y freno de fuerza bruta");
+{
+    // Las cabeceras van en TODA respuesta, incluido un 404: si solo estuvieran
+    // en las rutas que existen, la que se escapa es la que importa.
+    for (const [ruta, etiqueta] of [["/salud", "una ruta publica"], ["/no-existe", "un 404"]]) {
+        const respuesta = await fetch(`${BASE}${ruta}`);
+        ok(respuesta.headers.get("x-content-type-options") === "nosniff", `${etiqueta}: X-Content-Type-Options nosniff`);
+        ok(respuesta.headers.get("referrer-policy") === "no-referrer", `${etiqueta}: Referrer-Policy no-referrer`);
+        ok(respuesta.headers.get("cross-origin-resource-policy") === "same-site", `${etiqueta}: Cross-Origin-Resource-Policy same-site`);
+        ok(respuesta.headers.get("x-powered-by") === null, `${etiqueta}: no anuncia Express (x-powered-by)`);
+    }
+    const conDatos = await fetch(`${BASE}/salud`);
+    ok(conDatos.headers.get("cache-control") === null, "la ruta de salud se puede cachear (no lleva datos)");
+    const privada = await fetch(`${BASE}/provincias`);
+    ok(privada.headers.get("cache-control") === "no-store", "una ruta con datos del negocio va con Cache-Control no-store");
+
+    // Freno de fuerza bruta: tras varios fallos desde la misma IP la API pasa a
+    // responder 429. Lo importante es la linea siguiente: la clave CORRECTA
+    // sigue entrando. Si frenar dejara afuera a quien sabe su clave, bastaria
+    // con fallar adrede para cerrarle la tienda a todo el personal, que sale
+    // por la misma IP publica.
+    const TOPE = 12; // el tope real son 10 fallos; se intenta un poco mas
+    let llego429 = false;
+    let intentos = 0;
+    for (let i = 0; i < TOPE && !llego429; i++) {
+        intentos += 1;
+        const fallo = await pedir("/auth/ingresar", {
+            metodo: "POST",
+            cuerpo: { correo: process.env.ADMIN_CORREO, clave: `NoEsLaClave${i}x` },
+            conToken: null,
+        });
+        if (fallo.status === 429) llego429 = true;
+        else if (fallo.status !== 401) {
+            ok(false, "ingreso fallido responde 401 o 429", fallo.json);
+            break;
+        }
+    }
+    ok(llego429, `tras ${intentos} intentos fallidos desde la misma IP la API responde 429`);
+    ok(/intentos/i.test((await pedir("/auth/ingresar", { metodo: "POST", cuerpo: { correo: process.env.ADMIN_CORREO, clave: "SigueMal1x" }, conToken: null })).json?.message ?? ""),
+        "el 429 explica que son demasiados intentos, sin decir nada de la cuenta");
+
+    const valido = await pedir("/auth/ingresar", {
+        metodo: "POST",
+        cuerpo: { correo: process.env.ADMIN_CORREO, clave: process.env.ADMIN_CLAVE },
+        conToken: null,
+    });
+    ok(valido.status === 200 && valido.data?.token, "frenada o no, la clave correcta entra (no deja a la tienda afuera)", valido.json);
+    token = valido.data?.token ?? token;
+
+    const otraVez = await pedir("/auth/ingresar", {
+        metodo: "POST",
+        cuerpo: { correo: process.env.ADMIN_CORREO, clave: "NoEsLaClave9x" },
+        conToken: null,
+    });
+    ok(otraVez.status === 401, "un ingreso correcto limpia el contador: el siguiente fallo vuelve a ser 401", otraVez.json);
+}
+
 // ------------------------------------------------------------ CRUD genérico
 seccion("CRUD genérico (provincias, proveedores)");
 r = await pedir("/provincias", { metodo: "POST", cuerpo: { nombre: "<script>" } });

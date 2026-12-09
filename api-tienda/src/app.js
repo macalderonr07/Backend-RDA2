@@ -7,6 +7,7 @@ import { config } from "./config/env.js";
 import { db } from "./config/db.js";
 import { estadoCache } from "./cache/catalogo.cache.js";
 import { RespuestaFactory } from "./factories/respuesta.factory.js";
+import { cabecerasSeguridad } from "./middlewares/cabeceras.js";
 import { setupCors } from "./middlewares/cors.js";
 import { correlation } from "./middlewares/correlation.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
@@ -28,6 +29,7 @@ if (process.env.TRUST_PROXY) {
     app.set("trust proxy", /^\d+$/.test(valor) ? Number(valor) : valor.split(",").map((x) => x.trim()));
 }
 app.use(express.json({ limit: "100kb" }));
+app.use(cabecerasSeguridad);
 app.use(setupCors(config.clientOrigin, config.desarrollo));
 app.use(correlation);
 morgan.token("id", (req) => req.correlationId);
