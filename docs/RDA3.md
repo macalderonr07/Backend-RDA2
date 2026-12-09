@@ -307,7 +307,7 @@ Lo que sí se puede hacer, si el profesor pide la plataforma textual:
 
 | Opción | Esfuerzo | Qué implica |
 |---|---|---|
-| **Publicar los dos frontends también en Netlify o Vercel** | Minutos | Son sitios estáticos; es conectar el repositorio y definir `ADMIN_API_URL`. Las APIs se quedan en Azure. Cumple la letra para el frontend sin tocar nada del backend. |
+| **Publicar los dos frontends también en Netlify** | Minutos, y ya está preparado | Cada repositorio tiene su `netlify.toml`: conectar el repositorio y definir una variable (`ADMIN_API_URL` en el panel, `CE_API_URL` en la tienda, y esta última es opcional). Las APIs se quedan en Azure. Cumple la letra para el frontend sin tocar nada del backend. |
 | Mover las APIs a Render apuntando a la misma base en Azure | Medio | Posible (Render corre Node), pero la base sigue fuera de Render y se agrega latencia entre el servicio y Oracle. |
 | Migrar todo a Postgres | Alto | Reescribir las funciones y disparadores PL/SQL. **No recomendado**: destruye los ítems 3 y 6 de la rúbrica para ganar el de despliegue. |
 
