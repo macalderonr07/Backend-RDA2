@@ -1,13 +1,17 @@
-# Arquitectura del backend — API de Productos
+# Arquitectura del backend — Comercial Elite
 
-Este documento explica la arquitectura que usa (y debe terminar de formalizar) este
-backend: estilos arquitectónicos, patrón arquitectónico, patrones de diseño,
-estructura de carpetas y convenciones. Sirve como referencia para extender el
-proyecto a nuevos modelos sin romper las decisiones ya tomadas.
+Este documento explica la arquitectura del backend: estilos arquitectónicos,
+patrón arquitectónico, patrones de diseño, estructura de carpetas y
+convenciones. Sirve como referencia para extenderlo sin romper las decisiones
+ya tomadas.
 
-> Estado: la mayor parte de esto ya está implementado en `src/`. Donde falta algo
-> (PATCH, Factory, Singleton explícito) se marca con **[PENDIENTE]** y se explica
-> qué cambiaría.
+> Estado: escrito en el RDA 2, cuando el backend era **una** API sobre
+> PostgreSQL, y actualizado en el RDA 3 a lo que hay hoy: **dos** APIs
+> (`api-administracion` y `api-tienda`) sobre **Oracle 23 Free** con Sequelize,
+> y una capa `repositories/` entre el controlador y el ORM. Los conceptos no
+> cambiaron; los detalles de implementación sí, y están corregidos abajo. Lo
+> que en el RDA 2 figuraba como **[PENDIENTE]** (Factory, Singleton explícito)
+> ya está implementado y se indica dónde.
 
 ## 1. Estilos arquitectónicos
 
@@ -25,24 +29,35 @@ inmediatamente debajo:
 ```
 Cliente HTTP
     ↓
-Rutas        (routes/)      — mapea verbo+URL a un controlador
+Rutas        (routes/)        — mapea verbo+URL a un controlador
     ↓
-Middleware   (middlewares/) — validación, sanitización, CORS, errores
+Middleware   (middlewares/)   — autenticación, permisos, validación, CORS, errores
     ↓
-Controlador  (controllers/) — orquesta la petición, no sabe de SQL
+Controlador  (controllers/)   — orquesta la petición, no sabe de SQL ni del ORM
     ↓
-Modelo       (models/)      — única capa que conoce SQL/PostgreSQL
+Repositorio  (repositories/)  — única capa que conoce los modelos del ORM
     ↓
-PostgreSQL
+Modelo ORM   (models/)        — definiciones de Sequelize sobre las tablas
+    ↓
+Oracle 23 Free               — y aquí viven las reglas del negocio (PL/SQL)
 ```
 
+La última línea no es decorativa: las reglas que no se pueden confiar al
+cliente (stock, precios, estados de un pedido, permisos por usuario) son
+funciones `produccion.fn_*` y disparadores **dentro de la base**. El
+repositorio las invoca con binds reales; no se reimplementan en JavaScript,
+porque entonces habría dos versiones de la misma regla y una se quedaría
+atrás.
+
 Regla dura: una capa nunca salta a otra que no sea la inmediata inferior. El
-controlador nunca arma SQL (eso es fuga de la capa de datos hacia la capa de
-negocio) y el modelo nunca construye una respuesta HTTP (fuga en sentido
-contrario). Ejemplo real de esto ya aplicado:
-[`productos.controller.js`](src/controllers/productos.controller.js) solo llama
-a funciones de [`producto.model.js`](src/models/producto.model.js); el modelo es
-el único archivo del proyecto con un `SELECT`/`INSERT`/`UPDATE`/`DELETE`.
+controlador nunca arma SQL ni importa un modelo del ORM (eso es fuga de la capa
+de datos hacia la capa de negocio) y el repositorio nunca construye una
+respuesta HTTP (fuga en sentido contrario).
+
+Ejemplo real: los 67 controladores de `src/controllers/tablas/` declaran **qué**
+tabla y **qué** columnas publican, y para leerlas llaman a
+`tabla.repository.js`, que es el único módulo de esa ruta que conoce Sequelize.
+Si mañana se cambia de ORM, los 67 controladores no se tocan.
 
 ### 1.3 REST
 - Los recursos son sustantivos en plural (`/productos`), no verbos.
@@ -71,18 +86,20 @@ de la misma forma.
 
 ## 3. Patrones de diseño
 
-### 3.1 Repository (capa de modelo)
-Cada archivo `models/<modelo>.model.js` es un **Repository**: expone funciones
-con nombre de dominio (`listarProductos`, `buscarProductoPorId`,
-`crearProducto`, `actualizarProducto`, `eliminarProducto`) que esconden el SQL
-detrás de una interfaz estable. El controlador depende de esa interfaz, no de
-cómo está escrita la query — se puede cambiar de `pg` a otro driver, o reescribir
-una query, sin tocar un solo controlador.
+### 3.1 Repository (capa de datos)
+Cada archivo `repositories/<dominio>.repository.js` es un **Repository**: expone
+funciones con nombre de dominio (`listarProductos`, `crearCompra`,
+`cambiarEstadoPedido`) que esconden el SQL y el ORM detrás de una interfaz
+estable. El controlador depende de esa interfaz, no de cómo está escrita la
+consulta — se puede reescribir una query, o cambiar de ORM, sin tocar un solo
+controlador.
 
-Regla de seguridad que vive en este patrón: **todas las queries son
-parametrizadas** (`$1, $2, ...`), nunca concatenación de strings con datos del
-usuario → es la barrera principal contra inyección SQL (ver
-[`producto.model.js`](src/models/producto.model.js)).
+Regla de seguridad que vive en este patrón: **todo valor del usuario viaja como
+bind**, nunca concatenado en el SQL — con `:nombre` y los tipos de `oracledb`,
+o a través de los `where` de Sequelize. Es la barrera principal contra
+inyección SQL. Lo único que se interpola en una consulta son identificadores
+que el propio código declara (el esquema, o un nombre de tabla tomado de una
+lista blanca de modelos), nunca algo que llegue de la petición.
 
 Nota de implementación actual: el Repository está escrito como **funciones
 exportadas**, no como una clase `class ProductoRepository { ... }`. Es
@@ -91,16 +108,13 @@ explícitamente la forma orientada a objetos, cada modelo pasaría a ser una cla
 con esos mismos métodos.
 
 ### 3.2 Singleton (conexión a base de datos)
-[`config/db.js`](src/config/db.js) crea **un único** `Pool` de `pg` a nivel de
-módulo (`export const pool = new Pool({...})`) y cada modelo lo importa. Como
-los módulos ES/CommonJS se cachean, `import { pool } from "../config/db.js"`
-siempre devuelve la misma instancia — nunca se abre un pool nuevo por request.
-Esto ya es un Singleton en la práctica: Node garantiza una sola evaluación del
-módulo.
+[`config/db.js`](src/config/db.js) crea **una única** instancia de Sequelize
+(con su pool de conexiones a Oracle) para todo el proceso, y cada repositorio
+la usa. Nunca se abre una conexión nueva por petición.
 
-**[PENDIENTE opcional]** Si se quiere un Singleton explícito y defendible en la
-sustentación (no solo "Node lo cachea"), envolver el pool en una clase con
-instancia privada:
+**Hecho (era un PENDIENTE del RDA 2).** No se apoya en que "Node cachea el
+módulo": es un Singleton explícito, con instancia privada y acceso por
+`obtenerInstancia()`, tal como se planteó aquí:
 
 ```js
 // src/config/db.js
@@ -109,15 +123,20 @@ class ConexionDB {
 
     static obtenerInstancia() {
         if (!ConexionDB.#instancia) {
-            ConexionDB.#instancia = new Pool({ host: process.env.PGHOST, /* ... */ });
+            ConexionDB.#instancia = new Sequelize({ dialect: "oracle", /* ... */ });
         }
         return ConexionDB.#instancia;
     }
 }
 
-export const pool = ConexionDB.obtenerInstancia();
+export const db = ConexionDB.obtenerInstancia();
 ```
-El resto del código (modelos) no cambia: siguen importando `pool` igual.
+Y así está escrito en los dos backends. `db.js` expone además los ayudantes que
+usan los repositorios: `conUsuario(idUsuario, fn)`, que abre la transacción
+fijando primero el usuario de la sesión en la base (lo necesitan la auditoría y
+los disparadores, y se fija **siempre** porque las conexiones del pool se
+reutilizan entre peticiones), y `llamar(t, nombre, args)`, que invoca una
+función de negocio `produccion.fn_*` dentro de esa transacción.
 
 ### 3.3 Factory (comunicación entre capas)
 Usar un Factory para estandarizar **cómo se construyen las respuestas y los
@@ -156,32 +175,43 @@ para las respuestas de éxito.
 ## 4. Estructura de carpetas
 
 ```
-api-productos/
-  .env                      # config real (nunca se commitea)
-  .env.example              # plantilla de variables, sí se commitea
+api-administracion/          # (api-tienda tiene la misma forma)
+  .env                       # config real (nunca se commitea)
+  .env.example               # plantilla de variables, sí se commitea
   package.json
+  eslint.config.js           # análisis estático (npm run lint)
+  pruebas/                   # pruebas unitarias (npm test, node:test)
+  db/                        # migraciones .sql numeradas e idempotentes
+  scripts/                   # humo, flujos, contrato, semilla, clave
   src/
-    server.js               # arranca Express en el puerto (PORT, default 5050)
-    app.js                  # ensambla middlewares globales + monta routers
+    server.js                # arranca Express en el puerto (PORT)
+    app.js                   # ensambla middlewares globales + monta routers
     config/
-      db.js                 # Pool de PostgreSQL (Singleton)
+      db.js                  # instancia única de Sequelize sobre Oracle (Singleton)
+      env.js                 # lee y VALIDA las variables de entorno al arrancar
     routes/
       v1/
-        productos.routes.js # un archivo de rutas POR MODELO
-        <otromodelo>.routes.js
+        <dominio>.routes.js  # un archivo de rutas por dominio
+        tablas.routes.js     # las 67 tablas de solo lectura
     middlewares/
-      cors.js                # CORS configurable por env
-      correlation.js         # id de correlación por request (trazabilidad)
-      errorHandler.js        # 404 + error handler central
-      validar<Modelo>.js      # validación + sanitización con express-validator
+      cors.js                # CORS con origen explícito; rechaza "*" al arrancar
+      autenticacion.js       # verifica el JWT y exige permisos
+      cabeceras.js           # cabeceras de seguridad de la respuesta
+      ritmo.js               # tope de peticiones por IP (express-rate-limit)
+      correlation.js         # id de correlación por petición (trazabilidad)
+      errorHandler.js        # 404 + manejador central de errores
+      validar<Recurso>.js    # validación + sanitización con express-validator
     controllers/
-      productos.controller.js # un archivo de controlador POR MODELO
-      <otromodelo>.controller.js
+      <dominio>.controller.js
+      tablas/<tabla>.controller.js   # UN controlador por tabla, con su código
+    repositories/
+      <dominio>.repository.js        # única capa que conoce el ORM
     models/
-      producto.model.js       # un archivo de modelo/Repository POR MODELO
-      <otromodelo>.model.js
+      tablas.generado.js     # definiciones de Sequelize (generadas de la base)
+    factories/
+      respuesta.factory.js   # forma única de las respuestas y los errores
     utils/
-      AppError.js             # error operacional tipado
+      AppError.js            # error operacional tipado
 ```
 
 Convención al agregar un modelo nuevo: siempre se crean los 3 archivos en
@@ -271,23 +301,37 @@ Toda configuración global vive en `.env` (nunca hardcodeada ni commiteada; ver
 `.env.example` como plantilla):
 
 ```
-PORT=5050
-CLIENT_ORIGIN=http://localhost:5500   # nunca "*" en producción
+PORT=5070
+CLIENT_ORIGIN=https://usuario.github.io   # nunca "*": env.js no arranca con eso
+NODE_ENV=production
 
-PGHOST=localhost
-PGPORT=5432
-PGUSER=postgres
-PGPASSWORD=
-PGDATABASE=productos_db
+ORACLE_USER=app_admin
+ORACLE_PASSWORD=
+ORACLE_CONNECT_STRING=localhost:1521/FREEPDB1
+ORACLE_SCHEMA=PRODUCCION
+
+JWT_SECRETO=                              # obligatorio; sin esto no levanta
+JWT_DURACION=8h
+
+ADMIN_CORREO=admin@comercialelite.ec      # solo lo usa la semilla inicial
+ADMIN_CLAVE=
+
+TRUST_PROXY=                              # 1 detras de Caddy, para ver la IP real
+RITMO_MAX_POR_MINUTO=1000
+ZONA_HORARIA=America/Guayaquil
 ```
 
-Al agregar un modelo nuevo no se agregan variables de entorno nuevas salvo que
-ese modelo necesite una integración externa propia (otra API, otro servicio) —
-la conexión a PostgreSQL y el puerto son globales y ya están centralizados.
+Al agregar un recurso nuevo no se agregan variables de entorno nuevas salvo
+que necesite una integración externa propia (otra API, otro servicio) — la
+conexión a Oracle, el secreto del JWT, los orígenes de CORS y el puerto son
+globales y ya están centralizados en `config/env.js`, que además **falla al
+arrancar** si falta una obligatoria o si CORS trae `"*"`: es mejor no levantar
+que levantar mal configurado.
 
 ## 8. Buenas prácticas de seguridad aplicadas
 
-- SQL parametrizado en el 100% de las queries (anti inyección SQL).
+- Todo valor del usuario viaja como bind, en el 100% de las consultas (anti
+  inyección SQL).
 - Sanitización de texto libre con `escape()` (anti XSS reflejado).
 - Validación estricta de tipos antes de llegar al modelo (`toInt`, `toFloat`).
 - CORS con origen explícito por entorno, no abierto por defecto.
@@ -295,4 +339,7 @@ la conexión a PostgreSQL y el puerto son globales y ya están centralizados.
   loguean server-side con el id de correlación).
 - Separación error operacional (`AppError`, 4xx esperables) vs. error de
   infraestructura (500 genérico) para no filtrar stack traces ni mensajes de
-  PostgreSQL al cliente.
+  Oracle al cliente.
+- Claves con `scrypt` y sal por clave; nunca se guardan ni se registran en
+  claro. Ver [SEGURIDAD-OWASP.md](SEGURIDAD-OWASP.md) para el repaso completo
+  del OWASP Top 10 con lo que se encontró y lo que se arregló.

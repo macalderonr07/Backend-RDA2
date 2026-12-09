@@ -10,8 +10,13 @@ disparadores). Encima hay dos APIs REST en Express:
 | [`api-administracion/`](api-administracion/) | API del sistema de administración: productos, inventario, compras, ventas, cobros, usuarios, roles y reportes. Express + **Sequelize**, JWT y permisos por rol, que la base vuelve a exigir. Usuario de base `app_admin` (rol `ELITE_PRODUCCION`) | 5070 |
 | [`base-de-datos/`](base-de-datos/) | Scripts de la base: Oracle (esquema, lógica y su suite de pruebas), la versión PostgreSQL del modelo y `instalar.sh` | — |
 
-Las migraciones de cada API están en su carpeta `db/` (`01`–`18`; la `11` es
+Las migraciones de cada API están en su carpeta `db/` (`01`–`31`; la `11` es
 de la administración). `instalar.sh` las corre en orden numérico.
+
+> **Para la evaluación del RDA 3:** [`docs/RDA3.md`](docs/RDA3.md) explica el
+> proyecto completo y señala, criterio por criterio, dónde está cada cosa y cómo
+> comprobarla — incluidos los dos puntos donde **no** cumple la letra del
+> enunciado y qué haría falta para cumplirla.
 
 ## Requisitos
 
@@ -35,7 +40,7 @@ El script corre, como SYSDBA dentro de la PDB:
 1. El esquema.
 2. La lógica.
 3. La suite de pruebas de la base, que se deshace al terminar.
-4. Las 18 migraciones.
+4. Las 31 migraciones.
 
 Se detiene ante cualquier error de SQL, objeto que no compile o prueba
 fallida, y nunca muestra las claves. Con Podman: `MOTOR=podman`.
@@ -54,12 +59,22 @@ cd api-administracion && npm ci && npm run semilla && npm start   # http://local
 
 ## Pruebas
 
-| Comando | Qué prueba |
-|---|---|
-| `api-tienda`: `npm run humo` | 37 pruebas contra la API: catálogo, caché, carrito por pieza, pedidos |
-| `api-tienda`: `npm run comparar-cache` | Que la caché (memoria + Redis) responda **idéntico** a Oracle |
-| `api-tienda`: `npm run medir-cache` | Rendimiento con 32 clientes simultáneos |
-| `api-administracion`: `npm run humo` | 83 pruebas: autenticación, permisos, productos, inventario por producto, compras en unidad del proveedor, ventas, cobros, reportes |
+Las dos primeras corren en **las dos APIs** y no necesitan base de datos ni
+Redis: son segundos, y las corre el CI en cada *pull request*.
+
+| Comando | Qué prueba | ¿Necesita la base? |
+|---|---|---|
+| `npm run lint` | Análisis estático con ESLint | No |
+| `npm test` | Pruebas unitarias (`node:test`): hash de claves, cédula, patrones compartidos, forma de las respuestas, tope de peticiones, características del catálogo, cabeceras, paginación | No |
+| `api-administracion`: `npm run contrato` | Que la forma de las respuestas no cambie sin que nos demos cuenta: el panel depende de ella | Sí |
+| `api-administracion`: `npm run flujos` | Procesos completos contra Oracle: comprar, producir, vender, cobrar, corregir un pedido. Es la batería más grande del proyecto | Sí |
+| `api-administracion`: `npm run humo` | Contra la API **ya levantada**: autenticación, permisos, productos, inventario, compras en unidad del proveedor, ventas, cobros, reportes, seguridad | Sí |
+| `api-tienda`: `npm run humo` | Contra la API levantada: catálogo, caché, carrito por pieza, pedidos | Sí |
+| `api-tienda`: `npm run comparar-cache` | Que la caché (memoria + Redis) responda **idéntico** a Oracle | Sí |
+| `api-tienda`: `npm run medir-cache` | Rendimiento con 32 clientes simultáneos | Sí |
+
+Cada guion informa su propio total al terminar. Lo que necesita Oracle se corre
+a mano a propósito: simular la base probaría el simulador, no el sistema.
 
 ## Despliegue
 
@@ -82,6 +97,8 @@ Guía paso a paso para Azure, con el porqué de cada decisión:
   - el lockfile exacto (`npm ci`);
   - el árbol de dependencias;
   - que la versión de Node cumpla `engines`;
+  - **ESLint** (`npm run lint`);
+  - **las pruebas unitarias** (`npm test`);
   - la sintaxis de todo el código;
   - que Express y `oracledb` carguen.
 - **seguridad:** `npm audit` de las dependencias de producción (severidad
@@ -96,11 +113,9 @@ Guía paso a paso para Azure, con el porqué de cada decisión:
 [`codeql.yml`](.github/workflows/codeql.yml) hace el análisis estático de
 seguridad del JavaScript. Dependabot propone las actualizaciones cada semana.
 
-> `npm audit` informa una alerta **moderada** de `uuid`, que llega por Sequelize
-> (GHSA-w5hq-g745-h8pq). Solo afecta a uuid v3/v5/v6 cuando se le pasa un buffer.
-> Sequelize usa v4 sin buffer, y el único arreglo que ofrece npm es bajar a
-> Sequelize 3, que rompe la API. Se revisa cuando Sequelize actualice su
-> dependencia.
+> La alerta moderada de `uuid` que llegaba por Sequelize (GHSA-w5hq-g745-h8pq)
+> ya no aparece: `npm audit --omit=dev` informa **0 vulnerabilidades** en las dos
+> APIs.
 
 ## Frontends
 
