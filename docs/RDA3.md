@@ -217,10 +217,12 @@ Las cinco quedaron documentadas *en las pruebas*:
 
 ### Pruebas en producción ✔
 
-`npm run humo` corre contra la API desplegada, no contra una copia local. Después
-del último despliegue se verificó **desde fuera** de la máquina: las cabeceras
-llegan, `no-store` está solo donde hay datos, el catálogo de la tienda responde
-200 y el login bloquea al sexto intento.
+`npm run humo` corre contra la API desplegada, no contra una copia local, y es
+la batería que cubre el bloqueo del login, las cabeceras y el contrato del 429.
+
+Después del último despliegue se comprobó además **desde fuera** de la máquina,
+sin credenciales: las cuatro cabeceras llegan en las respuestas, `no-store` está
+solo donde hay datos (no en `/salud`) y el catálogo de la tienda responde 200.
 
 ### Despliegue ⚠ (cumple el fondo, no la letra — ver §5)
 
