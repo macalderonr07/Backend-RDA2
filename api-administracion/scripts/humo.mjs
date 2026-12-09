@@ -58,6 +58,40 @@ r = await pedir("/meta");
 ok(r.status === 200 && r.data.recursos.length >= 15 && r.data.patrones.correo, "GET /meta publica recursos y patrones");
 
 
+
+// ------------------------------------------------------------ Tope de ritmo
+seccion("Tope de peticiones por minuto (middlewares/ritmo.js)");
+{
+    // Se ejercita el middleware DIRECTO, con peticiones de juguete, en vez de
+    // disparar mil peticiones de verdad contra la API: la logica es la misma y
+    // la prueba tarda milisegundos. Lo que se comprueba es el comportamiento,
+    // no el numero: que corte al llegar al tope, que diga cuanto esperar, y
+    // que una IP no arrastre a otra.
+    const { limitarRitmo } = await import("../src/middlewares/ritmo.js");
+    const limitar = limitarRitmo(3);
+    const correr = (ip) => {
+        let status = 200;
+        const cabeceras = {};
+        let paso = false;
+        const res = {
+            set: (k, v) => (cabeceras[k] = v),
+            status(c) {
+                status = c;
+                return res;
+            },
+            json: (cuerpo) => ({ cuerpo }),
+        };
+        limitar({ ip }, res, () => (paso = true));
+        return { status, cabeceras, paso };
+    };
+
+    ok(correr("1.1.1.1").paso && correr("1.1.1.1").paso && correr("1.1.1.1").paso, "las primeras peticiones del tope pasan");
+    const cortada = correr("1.1.1.1");
+    ok(!cortada.paso && cortada.status === 429, "al llegar al tope responde 429 y no sigue", cortada);
+    ok(Number(cortada.cabeceras["Retry-After"]) > 0, "el 429 dice en Retry-After cuántos segundos esperar", cortada.cabeceras);
+    ok(correr("2.2.2.2").paso, "el tope es por IP: otra conexión no queda castigada por la primera");
+}
+
 // ------------------------------------------------------------ Cabeceras y fuerza bruta
 seccion("Cabeceras de seguridad y freno de fuerza bruta");
 {

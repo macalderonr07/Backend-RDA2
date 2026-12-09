@@ -21,6 +21,7 @@
 // literal y se pueda verificar de un vistazo.
 import { Router } from "express";
 import { autenticar, exigirPermiso } from "../../middlewares/autenticacion.js";
+import { limitarRitmo } from "../../middlewares/ritmo.js";
 import { paginacion, reglasPaginacion } from "../../middlewares/paginacion.js";
 import { manejarValidacion } from "../../middlewares/validacion.js";
 import { reglasIdDe } from "../../middlewares/validarRecurso.js";
@@ -91,6 +92,10 @@ import t_variante_valor from "../../controllers/tablas/variante_valor.controller
 
 const router = Router();
 router.use(autenticar);
+// Juntas, estas 121 rutas son la base entera: con un token valido se podria
+// barrer todo tan rapido como el servidor conteste. El permiso dice QUE se
+// puede leer; el tope de ritmo, a QUE VELOCIDAD (ver middlewares/ritmo.js).
+router.use(limitarRitmo());
 
 // Indice de tablas: sirve para comprobar la cobertura sin leer el codigo
 const TABLAS = [

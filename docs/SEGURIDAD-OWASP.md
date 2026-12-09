@@ -5,13 +5,14 @@ panel, categoría por categoría. Dice qué se revisó, con qué se comprobó y 
 se cambió. Lo que ya estaba bien también está anotado: en seguridad, saber qué
 **no** hay que tocar vale tanto como la lista de arreglos.
 
-Se encontraron **tres huecos**. Los tres están corregidos y con pruebas que
+Se encontraron **cuatro huecos**. Los cuatro están corregidos y con pruebas que
 fallan si vuelven.
 
 | | Hallazgo | Estado |
 |---|---|---|
 | A01 | El token del carrito lo generaba `SYS_GUID()`: único, pero predecible | Corregido |
-| A05 | Ninguna de las dos APIs mandaba cabeceras de seguridad | Corregido |
+| A05 | Las APIs no mandaban cabeceras de seguridad por sí mismas (el proxy ponía dos) | Corregido |
+| A05 | Las 121 rutas de `/tablas` no tenían tope de ritmo — lo encontró CodeQL | Corregido |
 | A07 | El cambio de clave tenía tope de intentos; el **ingreso** no tenía ninguno | Corregido |
 
 Pendiente, y no es de código: **4 actualizaciones de dependencias** esperando en
@@ -110,8 +111,16 @@ quién, así que nadie falsifica su IP. Los errores no filtran tablas ni
 restricciones: solo los mensajes de negocio que escribe la base a propósito, y
 los 500 se quedan en el log del servidor con un id de correlación.
 
-**El hueco.** Ninguna de las dos APIs mandaba cabeceras de seguridad. Se
-agregaron cuatro, y cada una tapa algo concreto:
+**El hueco, con su matiz.** Ninguna de las dos APIs mandaba cabeceras de
+seguridad **por sí misma**. En producción el proxy ya ponía dos —el `Caddyfile`
+manda `Strict-Transport-Security`, `X-Content-Type-Options` y
+`Referrer-Policy`—, así que el hueco real era menor de lo que parecía: faltaban
+dos cabeceras, y las otras dos dependían de que la petición pasara por el proxy.
+Ahora las manda la propia API, así que también están cuando se la consulta
+directo (desarrollo, otro despliegue, o alguien que llegue al puerto sin pasar
+por Caddy).
+
+Se agregaron cuatro, y cada una tapa algo concreto:
 
 - `X-Content-Type-Options: nosniff` — el navegador respeta el `Content-Type`
   declarado en vez de adivinarlo;
@@ -128,6 +137,39 @@ y las de esta aplicación las sirve GitHub Pages, no estas APIs.
 
 Las pruebas comprueban las cabeceras en una ruta pública **y en un 404**: si
 solo estuvieran donde la ruta existe, la que se escapa es justo la que importa.
+
+### Tope de peticiones en `/tablas`
+
+Esto lo encontró **CodeQL** en el propio CI, con la regla
+`js/missing-rate-limiting`, sobre código que se había agregado en esta misma
+rama: las 121 rutas de `/api/v1/tablas` hacen autorización y no tenían tope de
+ritmo.
+
+Era un hallazgo real. Juntas, esas rutas son la base entera: con un token
+válido —el de un empleado, o uno robado— se puede barrer todo tan rápido como
+el servidor contente. El permiso dice **qué** puede leer alguien; faltaba decir
+**a qué ritmo**.
+
+Se agregó un tope por IP y por minuto, solo en esas rutas, con dos decisiones
+explicadas en el archivo:
+
+- **Solo ahí, no en toda la API.** El sitio natural de un limitador es el proxy,
+  que corta antes de llegar a Node; pero el módulo `rate_limit` de Caddy no
+  viene en su build estándar y haría falta una imagen propia. Y un tope global
+  que no estorbe al panel —que dispara varias peticiones por pantalla— sería tan
+  alto que no limitaría nada.
+- **El valor por defecto es generoso** (1000 por minuto): una persona usando el
+  panel no se le acerca, y aun así corta en seco a quien pida las 71 tablas
+  página por página.
+
+La prueba ejercita el middleware **directo**, con peticiones de juguete, en vez
+de disparar mil peticiones de verdad: comprueba que corta al llegar al tope, que
+responde `Retry-After` con los segundos que faltan, y que una IP no arrastra a
+otra.
+
+**Queda pendiente, y es la mejor versión de esto:** mover el límite al proxy
+cuando se arme una imagen de Caddy con su módulo. Ahí protegería todas las
+rutas y no solo las de tablas.
 
 ## A06 · Componentes vulnerables
 
