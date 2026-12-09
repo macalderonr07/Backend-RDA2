@@ -108,11 +108,14 @@ export const reglasId = [
  * Con PK numerica se exige un entero >= 1 (422 si no lo es). Con PK de texto se
  * mantiene la regla de forma: un codigo inexistente es un 404 legitimo.
  */
+/**
+ * :id de una clave numerica. Se exporta aparte porque los controladores por
+ * tabla declaran el tipo de su clave y no pasan un descriptor de recurso.
+ */
+export const reglasIdEntero = [param("id").isInt({ min: 1 }).withMessage("Identificador no válido").toInt()];
+
 export function reglasIdDe(recurso) {
-    if (claveNumerica(recurso)) {
-        return [param("id").isInt({ min: 1 }).withMessage("Identificador no válido").toInt()];
-    }
-    return reglasId;
+    return claveNumerica(recurso) ? reglasIdEntero : reglasId;
 }
 
 export const reglasListado = [
