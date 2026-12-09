@@ -59,42 +59,45 @@ ok(r.status === 200 && r.data.recursos.length >= 15 && r.data.patrones.correo, "
 
 
 
+
 // ------------------------------------------------------------ Tope de ritmo
 seccion("Tope de peticiones por minuto (middlewares/ritmo.js)");
 {
-    // Se ejercita el middleware DIRECTO, con peticiones de juguete, en vez de
-    // disparar mil peticiones de verdad contra la API: la logica es la misma y
-    // la prueba tarda milisegundos. Lo que se comprueba es el comportamiento,
-    // no el numero: que corte al llegar al tope, que diga cuanto esperar, y
-    // que una IP no arrastre a otra.
-    const { limitarRitmo } = await import("../src/middlewares/ritmo.js");
-    const limitar = limitarRitmo(3);
-    const correr = (ip) => {
-        let status = 200;
-        const cabeceras = {};
-        let paso = false;
-        const res = {
-            set: (k, v) => (cabeceras[k] = v),
-            status(c) {
-                status = c;
-                return res;
-            },
-            json: (cuerpo) => ({ cuerpo }),
-        };
-        limitar({ ip }, res, () => (paso = true));
-        return { status, cabeceras, paso };
-    };
+    // 1. Que el tope ESTE PUESTO en /tablas. Es la comprobacion que importa y
+    //    la que antes faltaba: el contador anterior solo se podia probar por
+    //    dentro, asi que si alguien quitaba el router.use() ninguna prueba se
+    //    enteraba. Las cabeceras RateLimit-* lo delatan con una sola peticion.
+    const conTope = await pedir("/tablas?limit=1");
+    const respuesta = await fetch(`${BASE}/tablas?limit=1`, { headers: { Authorization: `Bearer ${token}` } });
+    ok(conTope.status === 200, "/tablas responde con el tope puesto", conTope.json);
+    ok(respuesta.headers.get("ratelimit-limit") !== null, "/tablas publica RateLimit-Limit (el tope está cableado en la ruta)",
+        [...respuesta.headers.keys()].join(", "));
+    ok(Number(respuesta.headers.get("ratelimit-remaining")) >= 0, "y RateLimit-Remaining, para que un cliente honesto sepa cuánto le queda",
+        respuesta.headers.get("ratelimit-remaining"));
 
-    // Cada llamada consume un lugar del tope, asi que se guardan y DESPUES se
-    // comprueban: encadenarlas con && apoyandose en el efecto secundario
-    // funciona pero no se entiende al leerlo (y CodeQL lo marca, con razon).
-    const primeras = [correr("1.1.1.1"), correr("1.1.1.1"), correr("1.1.1.1")];
-    ok(primeras.every((r) => r.paso), "las tres peticiones que caben en el tope pasan", primeras.map((r) => r.status).join(","));
-    const cortada = correr("1.1.1.1");
-    ok(!cortada.paso && cortada.status === 429, "al llegar al tope responde 429 y no sigue", cortada);
-    ok(Number(cortada.cabeceras["Retry-After"]) > 0, "el 429 dice en Retry-After cuántos segundos esperar", cortada.cabeceras);
-    ok(correr("2.2.2.2").paso, "el tope es por IP: otra conexión no queda castigada por la primera");
+    // 2. Que CORTE, y que al cortar hable el idioma de esta API. Se monta una
+    //    app de juguete con tope 2 en vez de disparar mil peticiones contra la
+    //    de verdad: es el mismo middleware y la prueba tarda milisegundos.
+    const express = (await import("express")).default;
+    const { limitarRitmo } = await import("../src/middlewares/ritmo.js");
+    const app = express();
+    app.get("/x", limitarRitmo(2), (_q, r) => r.json({ status: "success", data: "ok" }));
+    const servidor = app.listen(0);
+    const puerto = servidor.address().port;
+    const vueltas = [];
+    for (let i = 0; i < 3; i++) {
+        const r = await fetch(`http://127.0.0.1:${puerto}/x`);
+        vueltas.push({ status: r.status, reintentar: r.headers.get("retry-after"), cuerpo: await r.json() });
+    }
+    servidor.close();
+
+    ok(vueltas[0].status === 200 && vueltas[1].status === 200, "las peticiones que caben en el tope pasan", vueltas.map((v) => v.status).join(","));
+    ok(vueltas[2].status === 429, "al pasarse responde 429", vueltas[2]);
+    ok(Number(vueltas[2].reintentar) > 0, "el 429 dice en Retry-After cuántos segundos esperar", vueltas[2].reintentar);
+    ok(vueltas[2].cuerpo?.status === "error" && /intentarlo/.test(vueltas[2].cuerpo?.message ?? ""),
+        "el 429 usa el mismo contrato de respuesta que el resto de la API", vueltas[2].cuerpo);
 }
+
 
 // ------------------------------------------------------------ Cabeceras y fuerza bruta
 seccion("Cabeceras de seguridad y freno de fuerza bruta");

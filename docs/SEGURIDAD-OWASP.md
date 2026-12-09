@@ -172,23 +172,32 @@ otra.
 cuando se arme una imagen de Caddy con su módulo. Ahí protegería todas las
 rutas y no solo las de tablas.
 
-**Y queda una decisión que no es técnica.** CodeQL **sigue marcando la alerta**
-después del arreglo, porque su regla busca librerías conocidas
-(`express-rate-limit` y parecidas) y no reconoce un middleware propio. La
-protección existe —`router.use(limitarRitmo())`, con su prueba— pero la
-herramienta no la ve. Hay dos salidas y conviene elegir a conciencia:
+### Por qué el tope usa una librería y no un contador propio
 
-1. **Descartar la alerta** como falso positivo, con el comentario que explique
-   dónde está el límite. Honesto, y deja el pipeline verde.
-2. **Usar `express-rate-limit`**, que CodeQL sí reconoce. Es una dependencia sin
-   dependencias propias, probada, con las cabeceras `RateLimit-*` bien hechas y
-   con adaptador de Redis para cuando haya varios procesos. A cambio, una
-   dependencia más en un proyecto que evitó incluso `bcrypt` (las claves usan
-   `node:crypto`).
+El primer arreglo fue un contador escrito a mano, de treinta líneas, y
+funcionaba. Se cambió por **`express-rate-limit`** por tres razones, y la
+primera es la menos importante:
 
-No se tomó por cuenta propia: un check rojo para siempre enseña a ignorar los
-checks, pero descartar una alerta de seguridad es una decisión de quien
-mantiene el repositorio, no de quien pasa a arreglar algo.
+1. CodeQL **seguía marcando la alerta** después del arreglo, porque su regla
+   reconoce las librerías conocidas y no un middleware propio. Un check rojo
+   permanente enseña a ignorar los checks.
+2. El contador propio vivía en la memoria de **un** proceso: con dos procesos de
+   la API el tope real era el doble. La librería admite un almacén compartido
+   (Redis, que el proyecto ya usa) cambiando una línea.
+3. Manda las cabeceras `RateLimit-*` del borrador de la IETF. Eso sirve al
+   cliente honesto, que sabe cuánto le queda — **y hace comprobable que la ruta
+   esté limitada**: basta una petición y mirar la cabecera.
+
+El punto 3 tapó un hueco de la prueba anterior que conviene confesar: ejercitaba
+el contador por dentro, así que demostraba que *el limitador funcionaba*, no que
+*la ruta lo usara*. Si alguien borraba el `router.use(limitarRitmo())`, la prueba
+seguía verde. Ahora hay dos: una pide `/tablas` y exige la cabecera (el cableado)
+y otra monta una app de juguete con tope 2 y comprueba que corta con 429,
+`Retry-After` y el mismo contrato de respuesta que el resto de la API.
+
+El reparo para meter la dependencia era no sumar superficie a un proyecto que
+evitó incluso `bcrypt`. Pesa poco: `express-rate-limit` **no tiene dependencias
+propias**.
 
 ## A06 · Componentes vulnerables
 
