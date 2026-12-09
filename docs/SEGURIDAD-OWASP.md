@@ -93,13 +93,31 @@ negativo, una banda que no se vende dos veces, el permiso exigido otra vez en
 cada función. Un cliente malicioso no puede inventarse un precio ni saltarse un
 estado, porque no es quien los decide.
 
-**Una observación, no un agujero.** El guardia de "una cotización confirmada ya
-no se edita" está en la API (`SELECT ... FOR UPDATE` y 409 si no está
-`PENDIENTE`), con el bloqueo de fila que evita la carrera de dos ediciones a la
-vez. Por la API no se puede saltar. Lo que no hay es un disparador en la base
-que lo impida si alguien escribe directo en `cotizacion_linea` con SQL. La orden
-de compra sí lo tiene en PL/SQL (`fn_editar_orden_compra`): la inconsistencia es
-entre módulos, no una puerta abierta. Severidad baja; queda anotado como deuda.
+**Una corrección a este informe.** Una versión anterior decía que a
+`cotizacion_linea` le faltaba el disparador que impide editar una cotización ya
+confirmada, y que la defensa estaba solo en la API. **Era falso.** El disparador
+existe desde la migración 25, se llama `tr_cotizacion_linea_editable`, está
+`ENABLED` en producción y da el mismo mensaje que devuelve la API:
+
+```sql
+-- Una cotizacion confirmada ya es un pedido: sus lineas no se tocan.
+CREATE OR REPLACE TRIGGER tr_cotizacion_linea_editable
+BEFORE INSERT OR UPDATE OR DELETE ON cotizacion_linea
+```
+
+Incluso maneja el caso difícil: al borrar una cotización pendiente sus líneas se
+van en cascada y la tabla padre está mutando (ORA-04091), así que ahí no hay
+nada que proteger y la excepción se ignora a propósito.
+
+Así que la defensa es doble, como en el resto del sistema: la API valida con
+`SELECT ... FOR UPDATE` y devuelve 409 —el bloqueo de fila evita además la
+carrera de dos ediciones a la vez— y la base lo impide igual si alguien escribe
+SQL directo.
+
+El error fue de alcance al revisar: busqué disparadores solo en el archivo de
+lógica base y no en las migraciones, donde estaba. Queda anotado porque un
+informe de seguridad que reporta un hueco inexistente hace perder tiempo
+arreglando lo que ya funciona.
 
 ## A05 · Configuración de seguridad
 

@@ -1,9 +1,15 @@
 // scripts/semilla-admin.mjs — primer usuario ADMINISTRADOR (npm run semilla)
 //
-// Crea (o actualiza) el usuario de ADMIN_CORREO con la clave ADMIN_CLAVE del
-// .env, le asigna el rol ADMIN y su ficha de empleado (un vendedor necesita
-// ser empleado para registrar ventas). La clave solo se guarda como hash
-// scrypt; nunca se imprime. Se puede correr mas de una vez.
+// Crea el usuario de ADMIN_CORREO con la clave ADMIN_CLAVE del .env, le asigna
+// el rol ADMIN y su ficha de empleado (un vendedor necesita ser empleado para
+// registrar ventas). La clave solo se guarda como hash scrypt; nunca se imprime.
+//
+// Se puede correr mas de una vez, y si el usuario YA EXISTE no le toca la clave:
+// solo se asegura de que este activo y con su rol. Importa porque
+// despliegue/primera-vez.sh lo llama en CADA actualizacion del servidor, y
+// pisarla le devolveria la clave del .env a quien se la habia cambiado desde el
+// panel, sin avisarle. Para restablecerla a proposito:
+//     npm run clave -- <correo>
 import { conUsuario, consulta, sequelize } from "../src/config/db.js";
 import { m } from "../src/models/index.js";
 import { crearHashClave } from "../src/utils/clave.js";
@@ -28,12 +34,19 @@ const [sistema] = await consulta("SELECT id_usuario FROM produccion.usuario WHER
 });
 
 const resultado = await conUsuario(sistema.id_usuario, async (transaction) => {
-    const hashClave = await crearHashClave(clave);
     let usuario = await m.Usuario.findOne({ where: { correo }, transaction });
+    const creado = !usuario;
     if (usuario) {
-        await usuario.update({ hashClave, activo: 1 }, { transaction });
+        // Si el usuario YA existe no se le toca la clave. Antes se le ponia la
+        // de ADMIN_CLAVE en cada corrida, y como primera-vez.sh termina
+        // llamando a este guion, cada actualizacion del servidor le devolvia la
+        // clave del .env a quien se la habia cambiado desde el panel, sin
+        // avisarle. Para restablecerla a proposito esta el guion dedicado, que
+        // la pide por teclado sin mostrarla:
+        //     npm run clave -- <correo>
+        await usuario.update({ activo: 1 }, { transaction });
     } else {
-        usuario = await m.Usuario.create({ correo, hashClave }, { transaction });
+        usuario = await m.Usuario.create({ correo, hashClave: await crearHashClave(clave) }, { transaction });
     }
     const admin = await m.Rol.findOne({ where: { codigo: "ADMIN" }, transaction });
     await m.UsuarioRol.findOrCreate({ where: { idUsuario: usuario.idUsuario, idRol: admin.idRol }, transaction });
@@ -48,10 +61,15 @@ const resultado = await conUsuario(sistema.id_usuario, async (transaction) => {
         },
         transaction,
     });
-    return { idUsuario: usuario.idUsuario, empleadoNuevo };
+    return { idUsuario: usuario.idUsuario, empleadoNuevo, creado };
 });
 
 console.log(`Usuario ${correo} (id ${resultado.idUsuario}) listo con rol ADMIN` +
     (resultado.empleadoNuevo ? " y ficha de empleado." : "."));
-console.log("La clave es la de ADMIN_CLAVE en el .env (no se muestra).");
+console.log(
+    resultado.creado
+        ? "Su clave es la de ADMIN_CLAVE en el .env (no se muestra)."
+        : `Ya existía: se le CONSERVÓ su clave actual (la de ADMIN_CLAVE no se aplicó).
+  Para restablecerla: npm run clave -- ${correo}`
+);
 await sequelize.close();
