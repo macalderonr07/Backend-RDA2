@@ -620,6 +620,111 @@ if (REPETICIONES > 0) {
     seccion("5. Flujos completos: omitidos (REPETICIONES=0)");
 }
 
+
+// ============================================================ 6. Campos que lee el panel
+// Cada pantalla del panel lee nombres de campo CONCRETOS: la ficha de la orden
+// de compra muestra cantidad_pendiente, la del pedido precio_final_con_iva, el
+// kardex saldo_valorizado. Si la API renombra uno, el endpoint sigue
+// respondiendo 200 y la pantalla se rompe en silencio: una columna vacia, un
+// total en blanco. Esta seccion fija ese contrato campo por campo, para que un
+// rename falle aqui y no en la cara del usuario.
+//
+// Se comprueba que la CLAVE exista, no que tenga valor: null y 0 son valores
+// legitimos, y lo que rompe la pantalla es que la clave desaparezca.
+seccion("6. Campos que lee el panel (contrato de nombres)");
+{
+    const primero = async (ruta) => {
+        const r = await pedir(ruta);
+        return Array.isArray(r.data) ? r.data[0] : r.data;
+    };
+
+    /** Comprueba, una por una, que esten las claves que la pantalla lee. */
+    const tiene = (objeto, campos, etiqueta) => {
+        if (!objeto) {
+            console.log(`  · ${etiqueta}: sin datos para comprobar en esta corrida`);
+            return;
+        }
+        for (const campo of campos) {
+            let valor = objeto;
+            let existe = true;
+            for (const parte of campo.split(".")) {
+                if (valor === null || valor === undefined || !Object.hasOwn(valor, parte)) {
+                    existe = false;
+                    break;
+                }
+                valor = valor[parte];
+            }
+            ok(existe, `${etiqueta}: ${campo}`, existe ? "" : `claves presentes: ${Object.keys(objeto).join(", ")}`);
+        }
+    };
+
+    const prd = await primero("/catalogo/productos?limit=1");
+    tiene(prd, ["idProducto", "codigo", "nombre", "categoria", "marca", "variantes", "formasDeVenta", "disponible", "unidad", "publicado", "requiereCompra"],
+        "lista de productos");
+
+    const ficha = prd ? await primero(`/catalogo/productos/${prd.idProducto}`) : null;
+    tiene(ficha, ["idProducto", "codigo", "nombre", "categoria", "marca", "tarifaIva", "unidad", "porcentajeIva", "publicado", "ventaPorPieza",
+        "cortesEstandar", "precioPorVariante", "variantes", "proveedores", "descuentosVolumen", "ofertas", "atributosDisponibles"],
+        "ficha del producto");
+    tiene(ficha?.variantes?.[0], ["idVariante", "sku", "caracteristicas", "stockMinimo", "activa", "stock", "presentaciones"], "variante de la ficha");
+    tiene(ficha?.variantes?.[0]?.stock, ["disponible", "requiere_compra"], "stock de la variante");
+    tiene(ficha?.variantes?.[0]?.presentaciones?.[0],
+        ["idPresentacion", "descripcion", "factor", "cantidadMinima", "incremento", "precio", "precioConIva", "activa"], "forma de venta");
+
+    const stock = await primero("/inventario/stock?limit=1");
+    tiene(stock, ["id_variante", "id_producto", "var_sku", "caracteristicas", "unidad", "stock_fisico", "reservado", "disponible", "en_camino",
+        "stock_minimo", "requiere_compra"], "inventario: stock");
+
+    if (stock) {
+        const kardex = await primero(`/inventario/variantes/${stock.id_variante}/kardex`);
+        tiene(kardex, ["fecha", "movimiento", "entrada", "salida", "saldo", "saldo_valorizado", "usuario"], "inventario: kárdex");
+        const lotes = await primero(`/inventario/variantes/${stock.id_variante}/lotes`);
+        tiene(lotes, ["id_lote", "saldo", "reservado", "libre", "costo_unitario", "fecha_ingreso"], "inventario: lotes");
+    }
+
+    const oc = await primero("/compras/ordenes?limit=1");
+    tiene(oc, ["id_orden_compra", "proveedor", "oc_fecha", "oc_fecha_entrega_esperada", "valor_pactado", "oc_estado", "estado_recepcion", "atrasada"],
+        "lista de órdenes de compra");
+
+    const fichaOc = oc ? await primero(`/compras/ordenes/${oc.id_orden_compra}`) : null;
+    tiene(fichaOc, ["idOrdenCompra", "estado", "total", "fecha", "lineas", "proveedor"], "ficha de la orden");
+    tiene(fichaOc?.lineas?.[0], ["id_detalle_orden_compra", "var_sku", "prd_nombre", "cantidad_pedida", "cantidad_recibida", "cantidad_pendiente",
+        "costo_pactado", "unidad"], "línea de la orden");
+
+    const comprobante = await primero("/compras/comprobantes?limit=1");
+    tiene(comprobante, ["id", "numero", "proveedor", "emision", "vencimiento", "total", "saldo", "pagado", "vencida"], "facturas de proveedor");
+
+    const prdCompra = await primero("/compras/productos?q=");
+    tiene(prdCompra, ["id_producto", "prd_nombre", "prd_codigo", "categoria", "unidad", "variantes"], "buscador de productos (compra)");
+
+    const pedido = await primero("/ventas/pedidos?limit=1");
+    tiene(pedido, ["id_pedido", "fecha", "canal", "cliente", "total", "pagado", "estado"], "lista de pedidos");
+
+    const fichaPedido = pedido ? await primero(`/ventas/pedidos/${pedido.id_pedido}`) : null;
+    tiene(fichaPedido, ["id_pedido", "canal", "fecha", "cliente", "estado", "total", "cubierto", "pagado", "subtotal_0", "subtotal_gravado",
+        "descuento", "iva", "lineas", "pagos", "historial", "cuentas", "comprobantes", "datosFacturacion", "id_cliente"], "ficha del pedido");
+    tiene(fichaPedido?.lineas?.[0], ["prd_nombre", "var_sku", "presentacion", "cantidad", "precio_con_iva", "total_con_iva"], "línea del pedido");
+
+    const cuenta = await primero("/ventas/cuentas-por-cobrar");
+    tiene(cuenta, ["cliente", "vencimiento", "monto", "saldo", "dias_vencida"], "cuentas por cobrar");
+
+    const prdVenta = await primero("/ventas/productos?q=");
+    tiene(prdVenta, ["id_producto", "prd_nombre", "prd_codigo", "categoria", "precio_desde", "precio_hasta", "variantes", "variantes_con_stock", "formas"],
+        "buscador de productos (venta)");
+
+    const usuario = await primero("/seguridad/usuarios?limit=1");
+    tiene(usuario, ["idUsuario", "correo", "empleado", "roles", "ultimoAcceso", "activo"], "lista de usuarios");
+
+    const rol = await primero("/seguridad/roles");
+    tiene(rol, ["codigo", "nombre", "permisos"], "roles");
+
+    const permiso = await primero("/seguridad/permisos");
+    tiene(permiso, ["codigo", "descripcion"], "permisos");
+
+    const reporte = await primero("/reportes");
+    tiene(reporte, ["id", "titulo"], "catálogo de reportes");
+}
+
 // ============================================================ Resumen
 console.log(`\n${fallos === 0 ? "✔" : "✖"} ${pruebas - fallos} de ${pruebas} pruebas de flujo en orden.`);
 if (fallos > 0) {
