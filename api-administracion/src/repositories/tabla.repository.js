@@ -15,7 +15,13 @@ import { AppError } from "../utils/AppError.js";
 
 // Mapa nombre de tabla -> modelo, armado de los modelos mismos: cuando se
 // agrega una tabla al modelo, aparece aqui sola.
-const POR_TABLA = new Map(Object.values(m).map((modelo) => [String(modelo.getTableName()), modelo]));
+//
+// Se usa modelo.tableName y NO getTableName(): con un esquema configurado
+// —y aqui lo esta, define.schema = PRODUCCION— getTableName() devuelve un
+// objeto { tableName, schema, delimiter }, asi que el mapa quedaba con claves
+// inservibles y TODAS las tablas respondian "no tiene modelo". tableName es
+// siempre la cadena.
+const POR_TABLA = new Map(Object.values(m).map((modelo) => [modelo.tableName, modelo]));
 
 function modeloDe(tabla) {
     const modelo = POR_TABLA.get(tabla);
