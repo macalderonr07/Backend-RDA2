@@ -21,7 +21,7 @@ Son **tres repositorios**:
 |---|---|---|
 | **Backend-RDA2** | Dos APIs REST + la base de datos | Node 20+, Express 5, Sequelize, Oracle 23 Free |
 | **frontend-RDA2** | Panel de administración | **Vue 3** + Vite |
-| **frontend-e-commerce-RDA2** | Tienda pública | Sitio estático: HTML + Tailwind + módulos ES6 |
+| **frontend-e-commerce-RDA2** | Tienda pública | **Vue 3** + Vite (cinco páginas, no una SPA) |
 
 Dos APIs y no una, a propósito: la de administración maneja el negocio (compras,
 producción, ventas, usuarios) y la de la tienda solo publica el catálogo y
@@ -59,19 +59,26 @@ en vez de fallar en silencio — ver `js/core/api.js`.
 
 ## 3. Los requisitos del enunciado, uno por uno
 
-### Frontend en Angular, React o **Vue** ✔ (el panel) / ⚠ (la tienda)
+### Frontend en Angular, React o **Vue** ✔ (los dos)
 
 **El panel de administración es Vue 3**, con `<script setup>` y componentes de un
 archivo (`.vue`), compilado con Vite: **34 pantallas** y **16 componentes**
 reutilizables. No queda nada de la versión anterior hecha a mano —
 `js/controllers/` tiene **0 archivos** — y cada ruta monta Vue.
 
-Es el panel el que cumple este requisito, y es el que tiene lo que se evalúa
-alrededor: sesión, roles, formularios, los procesos del negocio.
+**La tienda también es Vue 3**, con 16 componentes y el mismo reparto MVC. Con
+una diferencia de diseño que vale explicar en la sustentación: **siguen siendo
+cinco páginas de verdad, no una SPA**. El catálogo de una tienda tiene que ser
+indexable y cada producto tiene que poder compartirse por su URL, así que cada
+`.html` es una entrada de Vite y Vue se monta *dentro* de cada página, en la
+parte que es dinámica. El texto que importa para el buscador —títulos,
+descripciones, datos de contacto, JSON-LD— se queda en el HTML, y donde hay
+respaldo sin JavaScript, ese respaldo vive en el hueco de montaje: si el
+catálogo no carga, no se monta nada y queda a la vista.
 
-**La tienda pública no es Vue**: son 5 páginas HTML con Tailwind y módulos ES6,
-sin paso de compilación. Está explicado en §5, porque la letra del enunciado
-pide un framework y conviene no esconderlo.
+En las dos, las reglas que calculan están separadas de los componentes
+(`facetas.js`, `producto/piezas.js`, `producto/cortes.js`) justamente para poder
+probarlas sin navegador.
 
 ### Consumo de la API con Fetch ✔
 
@@ -266,34 +273,17 @@ con fragmentos reales:
 
 ## 5. Lo que no cumple la letra del enunciado
 
-Son dos cosas, y las dos están dichas aquí antes de que las encuentre alguien
-más. Ninguna afecta a los diez ítems de la rúbrica, pero las dos afectan a una
-lectura literal del enunciado.
+Queda **una** cosa, y está dicha aquí antes de que la encuentre alguien más. No
+afecta a los diez ítems de la rúbrica, pero sí a una lectura literal del
+enunciado.
 
-### 5.1 La tienda pública no usa un framework
+> **Resuelto:** antes había una segunda, que la tienda pública no usaba
+> framework. Ya es Vue 3 (ver arriba). La migración se hizo en ocho pasos
+> verificados, y la batería encontró en el camino tres fallos de accesibilidad
+> que venían del código original — entre ellos un botón que, por el orden de su
+> `aria-label`, era **inalcanzable por control por voz** (WCAG 2.5.3).
 
-El requisito dice que el frontend debe estar hecho en Angular, React o Vue. **El
-panel lo está** (Vue 3), y es el frontend donde vive la aplicación: sesión,
-roles, formularios, los procesos del negocio. La tienda, en cambio, son 5
-páginas estáticas con Tailwind y módulos ES6.
-
-Cuando se hizo así, la razón era razonable: es un catálogo público, se quería que
-cargara rápido y que lo indexaran los buscadores sin depender de JavaScript, y no
-tiene formularios complejos ni sesión. Hoy, con el panel ya migrado, ese
-argumento es más débil: las piezas que harían falta (componentes, el cliente de
-la API, las pruebas de navegador) ya existen y se podrían reutilizar.
-
-| Opción | Esfuerzo | Qué implica |
-|---|---|---|
-| **Dejarlo así y sustentarlo** | Ninguno | El requisito se cumple con el panel, que es la aplicación. La tienda se presenta como lo que es: un sitio estático de catálogo. |
-| **Migrar la tienda a Vue 3 + Vite** | Alto | Las 5 páginas y sus 10 módulos, más su propia batería de verificación. Es repetir el trabajo que ya se hizo en el panel, con el patrón ya conocido. |
-
-Mi recomendación: decidirlo según cómo lea el profesor el requisito. Si lo lee
-como "la aplicación debe estar hecha en un framework", ya está cumplido. Si lo
-lee como "todo lo que se entregue debe estarlo", hay que migrar la tienda, y
-conviene saberlo con tiempo porque no es un cambio pequeño.
-
-### 5.2 El despliegue no está en Render, Vercel ni Netlify
+### 5.1 El despliegue no está en Render, Vercel ni Netlify
 
 **El enunciado los nombra. Este proyecto está en una máquina virtual de Azure
 (las APIs y la base) y en GitHub Pages (los dos frontends).**
@@ -371,7 +361,7 @@ probaría el simulador, no el sistema.
 
 | Clase | Tema | Dónde está en el proyecto |
 |---|---|---|
-| 12 | Framework de frontend | Vue 3 + Vite en el panel (34 pantallas, 16 componentes); la tienda es estática — ver §5.1 |
+| 12 | Framework de frontend | Vue 3 + Vite en **los dos** frontends: el panel (34 pantallas, 16 componentes) y la tienda (16 componentes, cinco páginas reales) |
 | 13 | Consumo de API y manejo de estado | `js/core/api.js` (fetch, token, tiempo límite) y los composables `*-acciones.js` |
 | 14 | Seguridad en aplicaciones web | JWT con huella de clave, CORS sin comodín, `scrypt` con señuelo, permisos en dos niveles, OWASP Top 10, tope de peticiones, cabeceras |
 | 15 | Pruebas, calidad y despliegue | 75 unitarias, ESLint en los tres proyectos, CI en cada *pull request*, despliegue con HTTPS y secretos fuera del repositorio |
