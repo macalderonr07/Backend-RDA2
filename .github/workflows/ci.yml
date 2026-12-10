@@ -68,6 +68,12 @@ jobs:
       - name: La versión de Node cumple "engines"
         run: node -e 'const r=require("./package.json").engines?.node; if(!r){process.exit(0)} const min=Number(r.replace(/[^\d.]/g,"").split(".")[0]); const v=Number(process.versions.node.split(".")[0]); if(v<min){console.error(`Node ${v} < ${r}`);process.exit(1)} console.log(`Node ${process.versions.node} cumple ${r}`)'
 
+      - name: Análisis estático (ESLint)
+        run: npm run lint
+
+      - name: Pruebas unitarias (node:test)
+        run: npm test
+
       - name: Sintaxis de todo el código (src, scripts, db)
         run: |
           find src scripts db -name '*.js' -o -name '*.mjs' 2>/dev/null | sort | while read -r f; do

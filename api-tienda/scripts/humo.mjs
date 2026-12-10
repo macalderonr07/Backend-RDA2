@@ -30,9 +30,9 @@ async function pedir(ruta, { metodo = "GET", cuerpo } = {}) {
 
 const unico = Date.now(); // correo distinto en cada corrida
 
-// El catalogo se lee de la cache (Redis), que se sincroniza con Oracle en ~200 ms:
-// despues de escribir, esperar a que el valor cambie (maximo 3 s).
-async function esperarCambio(leer, antes, maximoMs = 3000) {
+// (sin uso) esperarCambio quedo sin llamadas y se quito: el catalogo se lee de
+// la cache (Redis), que se sincroniza con Oracle en ~200 ms.
+async function _esperarCambio(leer, antes, maximoMs = 3000) {
     const inicio = Date.now();
     let valor = await leer();
     while (valor === antes && Date.now() - inicio < maximoMs) {
@@ -132,7 +132,6 @@ ok(r.status === 200 && r.json.data.clienteIdentificado === true, "POST cliente i
 
 // disponible ANTES del pedido (lo que muestra la cache). Por pieza (cuero) el
 // disponible es la pieza libre mas grande: reservar otra pieza no lo cambia.
-const productoDe = productos.find((p) => p.codigo === conStock.codigo);
 const disponibleDe = async () =>
     (await pedir(`/productos/${conStock.codigo}`)).json.data.presentaciones.find((x) => x.idPresentacion === conStock.idPresentacion).disponible;
 const disponibleAntes = await disponibleDe();
