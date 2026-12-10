@@ -45,10 +45,14 @@ hay dos versiones de la misma regla esperando a desincronizarse.
 
 | Qué | Dónde |
 |---|---|
-| Panel de administración | `https://macalderonr07.github.io/frontend-RDA2/` |
-| Tienda | GitHub Pages del repositorio de la tienda |
+| Panel de administración | `https://macalderonr07.github.io/frontend-RDA2/` y `https://comercial-elite-adm.netlify.app/` |
+| Tienda | `https://macalderonr07.github.io/frontend-e-commerce-RDA2/` y `https://comercial-elite-ce.netlify.app/` |
 | Las dos APIs | Máquina virtual en Azure (`vm-elite`, región `chilecentral`), detrás de Caddy con HTTPS |
 | Estado de una API | `GET /api/v1/salud` |
+
+Cada frontend está publicado **dos veces**, en GitHub Pages y en Netlify, desde
+el mismo commit y con la misma receta (`npm run build && npm run preparar-sitio`).
+Los tres orígenes están autorizados en el CORS de las APIs.
 
 El panel pide usuario y clave. La dirección de la API **no está escrita en el
 código**: la inyecta el workflow de publicación desde una variable del
@@ -231,11 +235,19 @@ Después del último despliegue se comprobó además **desde fuera** de la máqu
 sin credenciales: las cuatro cabeceras llegan en las respuestas, `no-store` está
 solo donde hay datos (no en `/salud`) y el catálogo de la tienda responde 200.
 
-### Despliegue ⚠ (cumple el fondo, no la letra — ver §5)
+### Despliegue ✔ (los frontends, también en Netlify) / ⚠ (las APIs — ver §5)
 
 Las dos APIs y Oracle corren en una **máquina virtual de Azure** con Caddy
-delante (HTTPS, HSTS); los dos frontends se publican en **GitHub Pages** desde su
-workflow. El enunciado nombra Render, Vercel o Netlify. Está explicado abajo.
+delante (HTTPS, HSTS). Los dos frontends se publican en **GitHub Pages** y en
+**Netlify**, cada uno desde su `netlify.toml`.
+
+Una lección que vale contar en la sustentación, porque costó un fallo real: al
+principio había **dos recetas** para escribir la URL de la API —un `printf` en
+el workflow de Pages y un `node -e` en el `netlify.toml`—. La de Netlify estaba
+rota (comillas invertidas que la shell interpretaba como sustitución de
+comandos) y nadie se enteraba, porque la otra funcionaba perfectamente. Ahora
+los dos despliegues llaman al **mismo** `scripts/preparar-sitio.mjs`: una receta,
+un resultado.
 
 ---
 
@@ -251,7 +263,7 @@ workflow. El enunciado nombra Render, Vercel o Netlify. Está explicado abajo.
 | 6 | **Roles** | API **y** base | `exigirPermiso(...)` en las rutas y `fn_exigir_permiso` dentro de las funciones de negocio; dos roles de base de datos, uno por API |
 | 7 | **OWASP** | [SEGURIDAD-OWASP.md](SEGURIDAD-OWASP.md) | 4 riesgos arreglados con prueba que falla contra el código anterior, 2 observaciones con severidad honesta |
 | 8 | **Frontend + consumo de la API** | `js/core/api.js` | Un cliente `fetch` con token, tiempo límite y errores por campo; 34 pantallas consumiéndolo |
-| 9 | **Pruebas, depuración y optimización** | `pruebas/`, `scripts/` | 75 unitarias + 670 comprobaciones de navegador + ~1 646 aserciones de flujo + humo y contrato; ESLint; caché con outbox |
+| 9 | **Pruebas, depuración y optimización** | `pruebas/`, `scripts/` | **130 unitarias** (42 backend + 33 panel + 55 tienda) + 670 comprobaciones de navegador en el panel + 49 pruebas y 403 comprobaciones estructurales en la tienda + ~1 646 aserciones de flujo + humo y contrato; ESLint en los tres; caché con outbox |
 | 10 | **Documentación técnica** | `docs/`, READMEs | Este documento, ARQUITECTURA, SEGURIDAD-OWASP, TABLAS, MVC-EN-VUE, despliegue-azure |
 
 ### Sobre el MVC del frontend
@@ -273,41 +285,47 @@ con fragmentos reales:
 
 ## 5. Lo que no cumple la letra del enunciado
 
-Queda **una** cosa, y está dicha aquí antes de que la encuentre alguien más. No
-afecta a los diez ítems de la rúbrica, pero sí a una lectura literal del
-enunciado.
+Queda **media**: la plataforma donde viven las APIs. Está dicha aquí antes de
+que la encuentre alguien más, y no afecta a ninguno de los diez ítems de la
+rúbrica.
 
-> **Resuelto:** antes había una segunda, que la tienda pública no usaba
-> framework. Ya es Vue 3 (ver arriba). La migración se hizo en ocho pasos
-> verificados, y la batería encontró en el camino tres fallos de accesibilidad
-> que venían del código original — entre ellos un botón que, por el orden de su
-> `aria-label`, era **inalcanzable por control por voz** (WCAG 2.5.3).
+> **Resueltas las otras dos.** Al escribir este documento había tres cosas
+> fuera de la letra del enunciado; dos se cerraron:
+>
+> - **La tienda pública no usaba framework.** Ya es Vue 3 (ver arriba). La
+>   migración se hizo en ocho pasos verificados, y la batería encontró en el
+>   camino tres fallos de accesibilidad que venían del código original — entre
+>   ellos un botón que, por el orden de su `aria-label`, era **inalcanzable por
+>   control por voz** (WCAG 2.5.3).
+> - **Los frontends no estaban en Render, Vercel ni Netlify.** Ahora los dos
+>   están publicados en **Netlify**, además de GitHub Pages, desde el mismo
+>   commit y con la misma receta.
 
-### 5.1 El despliegue no está en Render, Vercel ni Netlify
+### 5.1 Las APIs no están en Render, Vercel ni Netlify (los frontends sí)
 
-**El enunciado los nombra. Este proyecto está en una máquina virtual de Azure
-(las APIs y la base) y en GitHub Pages (los dos frontends).**
+**Los dos frontends están publicados en Netlify**, así que esa parte del
+requisito se cumple a la letra. Lo que se queda fuera son **las APIs y la base**,
+que corren en una máquina virtual de Azure.
 
-No es un descuido: Render, Vercel y Netlify **no corren Oracle**. Las tres
-ofrecen PostgreSQL o MySQL administrado; ninguna, Oracle 23 Free. Y Oracle no es
+Y no es un descuido: Render, Vercel y Netlify **no corren Oracle**. Las tres
+ofrecen PostgreSQL o MySQL administrado; ninguna, Oracle 23 Free. Oracle no es
 un capricho aquí: las reglas del negocio son funciones PL/SQL y disparadores
 dentro de la base (§1), con roles y permisos de base de datos. Migrar a Postgres
-para cumplir la letra del requisito significaría reescribir esa capa entera y
-perder justamente lo que se está evaluando en los ítems 3 y 6.
+para cumplir la letra significaría reescribir esa capa entera y perder justamente
+lo que se evalúa en los ítems 3 y 6.
 
-Lo que sí se puede hacer, si el profesor pide la plataforma textual:
-
-| Opción | Esfuerzo | Qué implica |
+| Opción | Estado | Qué implica |
 |---|---|---|
-| **Publicar los dos frontends también en Netlify** | Minutos, y ya está preparado | Cada repositorio tiene su `netlify.toml`: conectar el repositorio y definir una variable (`ADMIN_API_URL` en el panel, `CE_API_URL` en la tienda, y esta última es opcional). Las APIs se quedan en Azure. Cumple la letra para el frontend sin tocar nada del backend. |
-| Mover las APIs a Render apuntando a la misma base en Azure | Medio | Posible (Render corre Node), pero la base sigue fuera de Render y se agrega latencia entre el servicio y Oracle. |
-| Migrar todo a Postgres | Alto | Reescribir las funciones y disparadores PL/SQL. **No recomendado**: destruye los ítems 3 y 6 de la rúbrica para ganar el de despliegue. |
+| **Los frontends en Netlify** | **Hecho** | Cada repositorio con su `netlify.toml`; una variable por sitio (`ADMIN_API_URL`, `CE_API_URL`). Los tres orígenes autorizados en el CORS. |
+| Mover las APIs a Render apuntando a la misma base en Azure | Posible, no hecho | Render corre Node, pero la base seguiría fuera y se agregaría latencia entre el servicio y Oracle en cada consulta. |
+| Migrar todo a Postgres | **No recomendado** | Reescribir las funciones y disparadores PL/SQL: destruye los ítems 3 y 6 de la rúbrica para ganar el de despliegue. |
 
-Mi recomendación es la primera, y conviene decirlo en la sustentación en estos
-términos: *el requisito pide demostrar que se sabe desplegar y manejar variables
-de entorno en producción; eso está demostrado —con HTTPS, proxy inverso, secretos
-fuera del repositorio y pruebas de humo contra el servidor real— en una
-plataforma que además soporta la base que el proyecto necesita.*
+En la sustentación conviene decirlo así: *el requisito pide demostrar que se sabe
+desplegar y manejar variables de entorno en producción. Eso está demostrado dos
+veces —en Netlify y en GitHub Pages, desde el mismo commit y con la misma
+receta—, y el backend vive donde puede vivir la base que el proyecto necesita,
+con HTTPS, proxy inverso, secretos fuera del repositorio y pruebas de humo
+contra el servidor real.*
 
 ---
 
@@ -333,6 +351,13 @@ npm test              # 33 pruebas unitarias
 npm run build         # Vite
 npm run verificar     # 670 comprobaciones en Chromium (necesita la API)
 npm run verificar:sin-api   # las 16 que no la necesitan (son las del CI)
+
+# --- la tienda (en frontend-e-commerce-RDA2)
+npm ci
+npm run lint          # ESLint + eslint-plugin-vue
+npm test              # 55 pruebas unitarias del dominio (facetas, cuero, cortes)
+npm run build         # Vite, cinco páginas
+npm run verificar     # lint + test + estático + build + HTML + 49 en Chromium
 ```
 
 Lo que el CI puede correr sin base de datos lo corre en cada *pull request*:
@@ -343,14 +368,21 @@ probaría el simulador, no el sistema.
 
 ### Qué prueba cada cosa, y por qué son distintas
 
-- **Unitarias** (75): funciones puras, en milisegundos, sin base. Dicen **dónde**
-  está roto.
+- **Unitarias** (130): funciones puras, en milisegundos, sin base ni navegador.
+  Dicen **dónde** está roto.
 - **De flujo** (~1 646 aserciones): recorren procesos completos contra Oracle de
   verdad —comprar, producir, vender, cobrar, corregir un pedido—. Dicen que el
   sistema **funciona**.
-- **De navegador** (670): Chromium real con axe-core. Foco, ARIA, teclado,
+- **De navegador** (670 en el panel; 49 pruebas con 403 comprobaciones
+  estructurales en la tienda): Chromium real con axe-core. Foco, ARIA, teclado,
   repintado. Se hacen así porque simular el DOM probaría el simulador: un error
   de foco o de orden de pintado solo aparece en un navegador.
+  
+  Las **estructurales** son aparte de axe a propósito: axe comprueba lo que se
+  puede comprobar sin saber qué hace la página, y no sabe que una tabla de datos
+  necesita `caption` ni que el nombre accesible de un botón tiene que contener su
+  texto visible. Esa última encontró un botón **inalcanzable por control por
+  voz** (WCAG 2.5.3).
 - **De contrato**: que la forma de las respuestas no cambie sin que nos demos
   cuenta, porque el panel depende de ella.
 - **De humo**: contra el servidor desplegado.
